@@ -107,7 +107,7 @@ const can={
   seeInvoices:()=>!["crew","gf"].includes(role())  /* invoices stay with admins / billing */
 };
 function applyRO(){S.canWrite=!!S.me&&role()!=="viewer";document.body.classList.toggle("ro",!S.canWrite);document.body.classList.toggle("notadmin",!isAdmin());
-  document.body.classList.toggle("nobill",!isBill());document.body.classList.toggle("crewonly",role()==="crew");{const hb=document.getElementById("btn-price");if(hb)hb.hidden=role()==="crew";}renderBanner();}
+  document.body.classList.toggle("nobill",!isBill());document.body.classList.toggle("crewonly",role()==="crew");{const hb=document.getElementById("btn-price");if(hb)hb.hidden=role()==="crew";}{const bx=document.getElementById("btn-export");if(bx)bx.hidden=!isDataOwner();}renderBanner();}
 function renderBanner(){const b=document.getElementById("bannerWrap");if(!b)return;
   if(!S.index||hasToken()){b.innerHTML="";return;}
   b.innerHTML='<div class="banner">'+(isAdmin()?'Saving is not connected yet. Open <b>Settings</b> and paste the GitHub key (the same one the AP Invoice Tracker uses) so changes are saved for everyone.':'View only for now: saving still needs to be connected by an admin.')+"</div>";}
@@ -238,7 +238,7 @@ async function initLogin(){
     finally{b.disabled=false;b.textContent="Sign in";}
   };
   document.getElementById("btn-out").onclick=()=>{location.hash="";location.reload();};
-  document.getElementById("btn-settings").onclick=openSettings;
+  document.getElementById("btn-settings").onclick=openSettings;{const bx=document.getElementById("btn-export");if(bx)bx.onclick=openDataExport;}
   document.getElementById("btn-logins").onclick=openLogins;
   try{S.hidePrices=localStorage.getItem("pg-wf-hide-prices")==="1";}catch(e){S.hidePrices=false;}
   const hp=document.getElementById("btn-price");const hpSync=()=>{hp.hidden=role()==="crew";hp.textContent=S.hidePrices?"Show prices":"Hide prices";hp.setAttribute("aria-pressed",S.hidePrices?"true":"false");hp.classList.toggle("primary",!!S.hidePrices);};
