@@ -3170,7 +3170,7 @@ function roAdminSection(host){if(!host)return;const prof=(S.index&&S.index.profi
 function renderRosters(){
   const day=S.roDay||(S.roDay=todayStr());const list=rosters().filter(r=>r.date===day).sort((a,b)=>a.gfName.localeCompare(b.gfName));
   const tot=list.reduce((a,r)=>{const c=roCounts(r);a.crews+=c.crews;a.people+=c.people;a.equip+=c.equip;a.hrs+=c.hrs;return a;},{crews:0,people:0,equip:0,hrs:0});
-  main.innerHTML='<section class="jobhead"><div><h1>Daily rosters</h1><div class="meta"><span>Crews, workers, equipment and hours entered by each General Foreman</span></div></div></section>'+
+  main.innerHTML='<section class="jobhead"><div><h1>Daily rosters</h1><div class="meta"><span>Crews, workers, equipment and hours entered by each General Foreman</span></div></div>'+(isAdmin()?'<div class="acts"><button class="btn" type="button" id="rs-people">Add people from a pay sheet</button></div>':"")+'</section>'+
     '<div class="filters"><button class="btn sm" type="button" data-d="-1" aria-label="Previous day">‹</button><input type="date" id="rs-day" value="'+esc(day)+'" aria-label="Day"><button class="btn sm" type="button" data-d="1" aria-label="Next day">›</button>'+(day!==todayStr()?'<button class="btn sm" type="button" data-d="0">Today</button>':"")+'<span class="count"><b>'+esc(roDay(day))+"</b> · "+list.length+" roster"+(list.length===1?"":"s")+" · "+tot.crews+" crews · "+tot.people+" people · "+tot.equip+" equipment · "+fmtN(tot.hrs)+" labor hrs</span></div>"+
     (list.length?list.map(r=>'<section class="ro-crew"><div class="ro-ch"><h2 class="sec" style="margin:0">'+esc(r.gfName)+(r.weather?" "+wxChip:"")+'</h2><button class="btn sm" type="button" data-open="'+esc(r.id)+'">'+(canRoEdit(r.gfKey)?"Open / edit":"Open")+"</button></div>"+
       (roNorm(r),"")+'<p style="margin:0 0 6px"><b>General Foreman:</b> '+esc((r.gf||{}).name||"—")+(r.gf?' <span class="sub">('+fmtN(r.gf.st)+" ST / "+fmtN(r.gf.ot)+" OT / "+fmtN(r.gf.dt)+" DT)</span>":"")+' &nbsp; <b>Foreman:</b> '+esc((r.foreman||{}).name||"—")+(r.foreman?' <span class="sub">('+fmtN(r.foreman.st)+" ST / "+fmtN(r.foreman.ot)+" OT / "+fmtN(r.foreman.dt)+" DT)</span>":"")+"</p>"+
@@ -3182,6 +3182,7 @@ function renderRosters(){
       :'<div class="empty"><b>No rosters for '+esc(roDay(day))+"</b>General Foremen create them from their home screen.</div>")+
     '<h2 class="sec">Week by General Foreman</h2><div id="rs-wk"></div>';
   main.querySelectorAll("[data-d]").forEach(b=>b.onclick=()=>{const n=+b.dataset.d;S.roDay=n?addDays(day,n):todayStr();renderRosters();});
+  {const b=document.getElementById("rs-people");if(b)b.onclick=openPeopleImport;}
   document.getElementById("rs-day").onchange=e=>{if(e.target.value){S.roDay=e.target.value;renderRosters();}};
   main.querySelectorAll("[data-open]").forEach(b=>b.onclick=()=>{location.hash="roster-"+b.dataset.open;});
   roAdminSection(document.getElementById("rs-wk"));}
@@ -3314,6 +3315,37 @@ async function readUnitXlsx(file){const T=await TMPL.tables(await file.arrayBuff
     sheets.push({page:i+1,ticket:String(v("ticket")||"").trim().toUpperCase(),locNo:String(v("locno")||"").trim(),pole:String(v("pole")||"").trim()+" "+String(v("street")||""),date:String(d||"").trim(),crew:String(v("crew")||"").trim(),wo:String(v("wo")||"").trim(),fwo:String(v("fwo")||"").trim(),awc:String(v("awc")||"").trim(),
       poleSet:/^(y|yes|x|1|true)$/.test(ps)||String(psd||"").trim()?"yes":/^(n|no|0|false)$/.test(ps)?"no":"",poleSetDate:String(psd||"").trim(),complete,notes:String(v("notes")||"").trim(),qty,others:[],warn});}
   return{sheets,excel:true,tab:name};}
+/* ---------- admins: add people to the company roster from a crew pay sheet (names + classes only; pay columns are never read) ---------- */
+const PAY_CLASS_ROLE=Object.assign({},TE_CODE_ROLE,{FM:"Foreman",JL:"Lineman/Splicer",DGM:"Driver Groundman",DG:"Driver Groundman"});
+async function readPeopleXlsx(file){const T=await TMPL.tables(await file.arrayBuffer());const out=[];
+  for(const n of T.names){if(/scale/i.test(n))continue;const g=await T.get(n);
+    const hr=g.findIndex(r=>(r||[]).some(v=>/^\s*name\s*$/i.test(String(v==null?"":v)))&&(r||[]).some(v=>/^\s*class\s*$/i.test(String(v==null?"":v))));if(hr<0)continue;
+    const H=g[hr].map(v=>String(v==null?"":v).trim().toLowerCase());const ni=H.indexOf("name"),ci=H.indexOf("class");
+    for(let i=hr+1;i<g.length;i++){const r=g[i]||[];const nm=String(r[ni]==null?"":r[ni]).trim(),cl=String(r[ci]==null?"":r[ci]).trim().toUpperCase();
+      if(!nm){if(out.length&&!r.some(v=>String(v==null?"":v).trim()))break;continue;}if(/^\*|^total|^name$/i.test(nm)||!cl)continue;
+      if(!out.some(o=>o.name.toLowerCase()===nm.toLowerCase()))out.push({name:nm,code:cl,role:PAY_CLASS_ROLE[cl]||""});}
+    if(out.length)return{sheet:n,people:out};}
+  throw new Error("Couldn't find a Name / CLASS table in that file.");}
+function openPeopleImport(){if(!isAdmin())return;
+  const gfs=gfLogins();
+  const m=modal("Add people from a pay sheet",'<p class="sub" style="margin:0 0 8px">Reads only the Name and CLASS columns. Pay scales, dues and hours are not read or saved. The people become choices on the daily roster.</p>'+
+    '<label class="f">Pay sheet (.xlsx)<input type="file" id="pi-f" accept=".xlsx,.xlsm"></label>'+
+    '<label class="f">General Foreman<input id="pi-gf" list="pi-gfl" placeholder="Pick or type the GF\'s name"><datalist id="pi-gfl">'+gfs.map(g=>"<option>"+esc(g.name)+"</option>").join("")+"</datalist></label>"+
+    '<div id="pi-list"></div>','<button class="btn" type="button" data-x>Cancel</button><button class="btn primary" type="button" id="pi-go" disabled>Add people</button>',"wide");
+  let rows=[];const host=m.querySelector("#pi-list"),go=m.querySelector("#pi-go");
+  const draw=()=>{const ex=new Map(((S.index&&S.index.roster)||[]).map(p=>[p.name.toLowerCase(),p]));
+    host.innerHTML=rows.length?'<div class="tablebox"><table class="static"><thead><tr><th></th><th>Name</th><th>Pay sheet class</th><th>Roster classification</th><th></th></tr></thead><tbody>'+rows.map((r,i)=>{const e=ex.get(r.name.toLowerCase());
+      return'<tr><td><input type="checkbox" data-in="'+i+'"'+(r.on?" checked":"")+' aria-label="Add '+esc(r.name)+'"></td><td><b>'+esc(r.name)+'</b></td><td class="mono">'+esc(r.code)+"</td><td>"+roleSelect(r.role,undefined,' data-rl="'+i+'" aria-label="Classification for '+esc(r.name)+'"')+'</td><td class="sub">'+(e?"Already on the roster"+(e.gfName?" (GF "+esc(e.gfName)+")":"")+" — will update":"New")+"</td></tr>";}).join("")+"</tbody></table></div>":"";
+    host.querySelectorAll("[data-in]").forEach(b=>b.onchange=()=>{rows[+b.dataset.in].on=b.checked;upd();});host.querySelectorAll("[data-rl]").forEach(s=>s.onchange=()=>{rows[+s.dataset.rl].role=s.value;});upd();};
+  const upd=()=>{const n=rows.filter(r=>r.on).length;go.disabled=!n;go.textContent=n?"Add "+n+" "+(n===1?"person":"people"):"Add people";};
+  m.querySelector("#pi-f").onchange=async ev=>{const f=ev.target.files[0];if(!f)return;host.innerHTML='<p class="sub">Reading…</p>';
+    try{const r=await readPeopleXlsx(f);rows=r.people.map(p=>Object.assign(p,{on:true}));draw();host.insertAdjacentHTML("afterbegin",'<p class="sub" style="margin:6px 0">'+rows.length+" people found on “"+esc(r.sheet)+"”.</p>");}catch(e){host.innerHTML='<p class="err">'+esc(errText(e))+"</p>";}};
+  go.onclick=e=>busyRun(e.target,m,async()=>{const gfName=m.querySelector("#pi-gf").value.trim();if(!gfName)throw new Error("Enter the General Foreman these people work for.");
+    const sel=rows.filter(r=>r.on);const miss=sel.filter(r=>!r.role);if(miss.length)throw new Error("Pick a classification for "+miss.map(r=>r.name).join(", ")+".");
+    if(!canSave())return;const g=gfs.find(x=>x.name.toLowerCase()===gfName.toLowerCase());const at=new Date().toISOString();let added=0,upd2=0;
+    await commitIndex(ix=>{ix.roster=ix.roster||[];sel.forEach(r=>{const e=ix.roster.find(p=>p.name.toLowerCase()===r.name.toLowerCase());
+      if(e){e.role=r.role;e.gfName=gfName;if(g)e.gfKey=g.key;upd2++;}else{ix.roster.push({id:newId("w-"),name:r.name,role:r.role,gfName,gfKey:g?g.key:"",addedBy:S.me.name,addedAt:at});added++;}});},"Workflow: roster people from pay sheet");
+    closeOverlay();refresh();toast(added+" added"+(upd2?", "+upd2+" updated":"")+" for GF "+gfName,6000);});}
 
 /* ---------- Pre Flight: before-work photo, planned units and Dig Safe per location ---------- */
 /* pole.pf = {photo, units:{key:qty}, notes, by, at}; pole.digsafe = {ticket, clear, expires, by, at}; pole.digsafeLog = [older tickets] */
