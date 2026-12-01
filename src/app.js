@@ -536,7 +536,7 @@ function openSheetForm(id,presetJob,only){
   if(src&&isTe(src))return;if(!id&&presetJob&&isTeJob(jobById(presetJob))){toast("T&E jobs use the weekly timesheet upload on the job page.",6000);return;}
   const d=src?JSON.parse(JSON.stringify(src)):{jobId:"",poleId:"",poleText:"",workDate:todayStr(),crew:(S.me&&S.me.crew)||(role()==="crew"?S.me.name:""),awc:"",wo:"",fwo:"",poleSet:"",poleSetDate:"",notes:"",lines:[]};
   if(!id&&presetJob)d.jobId=presetJob;const pick=!id||d.status===ST.STA;
-  const act=jobs().filter(j=>!isTeJob(j)&&(!j.archived||j.id===d.jobId));
+  const act=jobs().filter(j=>!isTeJob(j)&&!isRoJob(j)&&(!j.archived||j.id===d.jobId));
   if(!act.length){toast(can.setup()?"Add a job first (Add Job).":"No jobs are set up yet. Ask billing to add the job.",7000);return;}
   if(!d.jobId&&act.length===1)d.jobId=act[0].id;
   const qty={};const notes={};(d.lines||[]).forEach(l=>{qty[l.key]=l.qty;notes[l.key]=l.note||"";});
@@ -776,7 +776,7 @@ function renderOverview(){
     '<div class="row-inline" style="justify-content:space-between;align-items:center"><h2 class="sec" style="margin:6px 0 0">Jobs</h2>'+(all.some(j=>j.archived)?'<label class="sub" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="ov-closed"'+(showClosed?" checked":"")+"> Show closed jobs</label>":"")+"</div>"+
     '<div class="tablebox"><table><thead><tr><th class="nosort">Job</th><th class="nosort">Customer</th><th class="nosort">PO</th><th class="nosort">Locations</th><th class="nosort">Remaining</th><th class="nosort">Awaiting CM</th><th class="nosort">Awaiting billing</th><th class="nosort">Ready to invoice</th>'+(can.seePrice()?'<th class="nosort num">Approved $</th>':"")+'<th class="nosort">Status</th></tr></thead><tbody id="ov-jobs"></tbody></table></div>';
   const tb=document.getElementById("ov-jobs");
-  tb.innerHTML=list.length?list.map(j=>{const st=jobStats(j,ss);const pct=st.locs?st.doneLocs/st.locs:0;
+  tb.innerHTML=list.length?list.map(j=>{if(isRoJob(j))return roJobOvRow(j);const st=jobStats(j,ss);const pct=st.locs?st.doneLocs/st.locs:0;
     return'<tr tabindex="0" data-id="'+esc(j.id)+'"><td><div class="job-name">'+esc(j.name)+'</div><div class="sub">'+esc([j.wo?"WO "+j.wo:"",j.town||"",j.gf?"CM "+j.gf:""].filter(Boolean).join(" · ")||j.desc)+"</div></td><td>"+esc(j.customer)+'</td><td class="mono">'+esc(j.po)+'</td><td class="mono">'+st.locs+(isTeJob(j)?' <span class="chip c-sch">T&amp;E</span>':"")+"</td>"+('<td><b class="rem">'+remN(st)+" remaining</b><div class=\"sub\">"+esc(remSub(st))+"</div><div class=\"sub\">"+st.started+" started"+(isTeJob(j)?" · "+st.doneLocs+" complete":"")+"</div></td>")+
       '<td class="mono">'+(st.sub||"")+'</td><td class="mono">'+(st.gf||"")+'</td><td class="mono">'+(st.ok||"")+"</td>"+(can.seePrice()?'<td class="mono num">'+(st.ok+st.inv?(st.apprOk?money(st.appr):'<span class="sub">Check pricing</span>'):"")+"</td>":"")+
       "<td>"+(j.test?'<span class="chip c-sch">Example</span> ':"")+(j.archived?'<span class="chip c-stage">Closed</span>':'<span class="chip c-done">Active</span>')+(st.ret?' <span class="chip c-bad">'+st.ret+" returned</span>":"")+(st.shut?' <span class="chip c-bad">'+st.shut+" shutdown</span>":"")+(st.hold?' <span class="chip c-bad">'+st.hold+" on hold</span>":"")+"</td></tr>";}).join("")
@@ -842,6 +842,7 @@ function renderJobPage(){
   const j=jobById(S.docId);
   if(!j){main.innerHTML='<a class="back" href="#overview">← Overview</a><div class="empty"><b>Job not found</b></div>';return;}
   if(isTeJob(j))return renderTeJob(j);
+  if(isRoJob(j))return renderRoJob(j);
   const ss=visibleSheets();const st=jobStats(j,ss);const sa=jobStats(j,sheets());const gfList=ss.filter(s=>s.jobId===j.id&&s.status===ST.SUB).sort((a,b)=>String(a.workDate).localeCompare(String(b.workDate))||String(a.no).localeCompare(String(b.no)));
   if(!S.jobTab)S.jobTab=canGfSign()&&gfList.length?"gf":"locs";const tab=S.jobTab;
   main.innerHTML='<a class="back" href="#overview">← Overview</a>'+
@@ -1109,7 +1110,7 @@ function gfNames(){const p=(S.index&&S.index.profiles)||{};return Object.values(
 function jobFieldsHtml(pre,v){
   return JOB_FIELDS.map(([k,l,t,wide])=>{const id=pre+"-"+k;const val=v[k]==null?"":v[k];
     if(t==="area")return'<label class="f" data-bill="units" for="'+id+'">'+esc(l)+areaSelect(id,val)+"</label>";
-    if(t==="billing")return'<label class="f" for="'+id+'">'+esc(l)+'<select id="'+id+'" data-billsel><option value="units"'+(val!=="te"?" selected":"")+'>Units (unit sheets)</option><option value="te"'+(val==="te"?" selected":"")+">T&amp;E (time &amp; equipment)</option></select></label>";
+    if(t==="billing")return'<label class="f" for="'+id+'">'+esc(l)+'<select id="'+id+'" data-billsel><option value="units"'+(val!=="te"&&val!=="roster"?" selected":"")+'>Units (unit sheets)</option><option value="te"'+(val==="te"?" selected":"")+">T&amp;E (time &amp; equipment)</option><option value=\"roster\""+(val==="roster"?" selected":"")+">Roster only (no location tracking)</option></select></label>";
     if(t==="teset"){const ss=teSets();return'<label class="f" data-bill="te" for="'+id+'">'+esc(l)+'<select id="'+id+'" data-tesetsel><option value="">'+(ss.length?"Select pricing…":"None loaded yet (Rates tab)")+"</option>"+ss.map(x=>'<option value="'+esc(x.id)+'"'+(x.id===val||(!val&&ss.length===1)?" selected":"")+">"+esc(x.name)+"</option>").join("")+"</select></label>";}
     if(t==="tearea")return'<label class="f" data-bill="te" data-tearea for="'+id+'">'+esc(l)+'<select id="'+id+'" data-val="'+esc(val)+'"></select></label>';
     if(t==="gfkeys"){const gl=gfLogins();const cur=Array.isArray(v.gfKeys)?v.gfKeys:[];return'<fieldset class="f wide gfk" id="'+id+'"><legend style="font-size:13px;font-weight:600;padding:0">'+esc(l)+'</legend>'+(gl.length?gl.map(g=>'<label class="chk" style="display:inline-flex;gap:6px;margin:4px 14px 0 0"><input type="checkbox" data-gfk value="'+esc(g.key)+'"'+(cur.includes(g.key)?" checked":"")+">"+esc(g.name)+"</label>").join(""):'<span class="sub">No General Foreman logins yet (add them under Logins).</span>')+"</fieldset>";}
@@ -1118,7 +1119,7 @@ function jobFieldsHtml(pre,v){
     return'<label class="f'+(wide?" wide":"")+'" for="'+id+'">'+esc(l)+'<input id="'+id+'"'+(t==="date"?' type="date"':"")+' value="'+esc(val)+'"></label>';}).join("");}
 function readJobFields(root,pre){const v={};JOB_FIELDS.forEach(([k,,t])=>{const el=root.querySelector("#"+pre+"-"+k);if(t==="gfkeys"){v[k]=el?[...el.querySelectorAll("[data-gfk]:checked")].map(x=>x.value):[];return;}v[k]=el?String(el.value||"").trim():"";});if(!v.billing)v.billing="units";if(v.billing!=="te"){v.teSet="";v.teArea="";}else{const ts=teSetById(v.teSet);if(!ts||teAreaFree(ts))v.teArea="";}return v;}
 function bindBilling(root){const sel=root.querySelector("[data-billsel]");if(!sel)return;const ts=root.querySelector("[data-tesetsel]"),aw=root.querySelector("[data-tearea]");const asel=aw&&aw.querySelector("select");
-  const upd=()=>{const te=sel.value==="te";root.querySelectorAll("[data-bill]").forEach(el=>{el.hidden=el.dataset.bill!==(te?"te":"units");});
+  const upd=()=>{const te=sel.value==="te";const ro=sel.value==="roster";root.querySelectorAll("[data-bill]").forEach(el=>{el.hidden=el.dataset.bill!==(te?"te":ro?"roster":"units");});root.querySelectorAll("[data-nolocs]").forEach(el=>{el.hidden=ro;});
     if(aw){const set=ts?teSetById(ts.value):null;const need=te&&set&&!teAreaFree(set);aw.hidden=!need;if(need){const cur=asel.value||asel.dataset.val;asel.innerHTML='<option value="">— pick —</option>'+set.areas.map(a=>"<option"+(a===cur?" selected":"")+">"+esc(a)+"</option>").join("");}}};
   sel.addEventListener("change",upd);if(ts)ts.addEventListener("change",upd);upd();}
 function jobFieldErr(v,selfId){if(!v.name)return"Enter the job name.";if(!v.customer)return"Enter the customer.";if(v.billing==="te"){const ts=teSetById(v.teSet);if(!ts)return teSets().length?"Pick the T&E pricing for this job.":"Load the T&E pricing first (Rates tab), then pick it here.";if(!teAreaFree(ts)&&!v.teArea)return ts.name+" has different labor rates by service area. Pick the service area.";}
@@ -1148,7 +1149,7 @@ function renderAddJob(){
     (just?'<div class="okbox">Job <b>'+esc(just.name)+"</b> was created with "+(just.poles||[]).length+' location(s). <a href="#job-'+esc(just.id)+'">Open it</a> or add another job.</div>':"")+
     '<div class="tablebox"><table><thead><tr><th class="nosort">Job</th><th class="nosort">Customer</th><th class="nosort">PO</th><th class="nosort">WO / Job #</th><th class="nosort">Town / area</th><th class="nosort">Construction Manager</th><th class="nosort">Est. start</th><th class="nosort">Est. finish</th><th class="nosort">Locations</th><th class="nosort">Job package</th><th class="nosort">Status</th><th class="nosort"></th></tr></thead><tbody id="aj-list"></tbody></table></div>';
   const tb=document.getElementById("aj-list");
-  tb.innerHTML=list.map(j=>'<tr tabindex="0" data-id="'+esc(j.id)+'"><td><div class="job-name">'+esc(j.name)+"</div>"+(isTeJob(j)?'<span class="chip c-sch">T&amp;E</span>':"")+"</td><td>"+esc(j.customer)+'</td><td class="mono">'+esc(j.po)+'</td><td class="mono">'+esc(j.wo)+"</td><td>"+esc(j.town)+"</td><td>"+esc(j.gf)+"</td><td>"+fmtD(j.estStart)+"</td><td>"+fmtD(j.estFinish)+'</td><td class="mono">'+(j.poles||[]).length+"</td><td>"+((j.packages||[]).length?esc(j.packages.length+" file"+(j.packages.length===1?"":"s")):'<span class="sub">—</span>')+"</td><td>"+(j.archived?'<span class="chip c-stage">Closed</span>':'<span class="chip c-done">Active</span>')+'</td><td><button class="btn sm" type="button" data-edit="'+esc(j.id)+'">Edit</button></td></tr>').join("")||'<tr><td colspan="12"><div class="empty"><b>No jobs yet</b>Use + Add another job.</div></td></tr>';
+  tb.innerHTML=list.map(j=>'<tr tabindex="0" data-id="'+esc(j.id)+'"><td><div class="job-name">'+esc(j.name)+"</div>"+(isTeJob(j)?'<span class="chip c-sch">T&amp;E</span>':isRoJob(j)?'<span class="chip c-stage">Roster only</span>':"")+"</td><td>"+esc(j.customer)+'</td><td class="mono">'+esc(j.po)+'</td><td class="mono">'+esc(j.wo)+"</td><td>"+esc(j.town)+"</td><td>"+esc(j.gf)+"</td><td>"+fmtD(j.estStart)+"</td><td>"+fmtD(j.estFinish)+'</td><td class="mono">'+(j.poles||[]).length+"</td><td>"+((j.packages||[]).length?esc(j.packages.length+" file"+(j.packages.length===1?"":"s")):'<span class="sub">—</span>')+"</td><td>"+(j.archived?'<span class="chip c-stage">Closed</span>':'<span class="chip c-done">Active</span>')+'</td><td><button class="btn sm" type="button" data-edit="'+esc(j.id)+'">Edit</button></td></tr>').join("")||'<tr><td colspan="12"><div class="empty"><b>No jobs yet</b>Use + Add another job.</div></td></tr>';
   tb.querySelectorAll("[data-edit]").forEach(b=>b.onclick=ev=>{ev.stopPropagation();location.hash="jobedit-"+b.dataset.edit;});
   bindRows(tb,id=>location.hash="job-"+id);
   document.getElementById("aj-new").onclick=()=>{S.addJob=null;location.hash="addjob-new";};document.getElementById("aj-roster").onclick=openRoster;
@@ -1158,17 +1159,17 @@ function renderAddJobForm(){
   const st=S.addJob||(S.addJob={rows:[],start:1,f:blankJob(),pkg:true});
   main.innerHTML='<a class="back" href="#addjob">← Add Job</a><section class="jobhead"><div><h1>New job</h1><div class="meta">Enter the job details, then upload the job package to fill in the locations (or upload a spreadsheet, paste, or type them).</div></div></section>'+
     '<section class="details" style="display:block"><fieldset style="grid-template-columns:repeat(auto-fill,minmax(220px,1fr))"><legend>Job</legend>'+jobFieldsHtml("aj",st.f)+'<label class="f chk wide" for="aj-test"><input type="checkbox" id="aj-test"'+(st.test?" checked":"")+"> Test / example job — never counted in the UBL</label></fieldset></section>"+
-    '<h2 class="sec">Job package &amp; locations</h2><div id="aj-grid"></div>'+
+    '<div data-nolocs><h2 class="sec">Job package &amp; locations</h2><div id="aj-grid"></div></div><div class="note" data-bill="roster">Roster only: this job shows up on the General Foreman\'s daily roster and in the Field HUD. No locations, unit sheets, Pre Flight or invoices are tracked for it.</div>'+
     '<div class="row-inline" style="justify-content:flex-end;margin-top:4px"><span class="err" id="aj-err" role="alert" style="margin:0 auto 0 0"></span><button class="btn" type="button" id="aj-cancel">Cancel</button><button class="btn primary" type="button" id="aj-save">Create job</button></div>';
   main.querySelectorAll("[id^=aj-]").forEach(el=>{if(!/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)||el.closest("#aj-grid"))return;const ev=el.tagName==="SELECT"?"onchange":"oninput";el[ev]=()=>{st.f[el.id.slice(3)]=el.value;};});
   locGrid(document.getElementById("aj-grid"),st);bindBilling(main);main.querySelectorAll("[data-gfk]").forEach(cb=>cb.onchange=()=>{st.f.gfKeys=[...main.querySelectorAll("[data-gfk]:checked")].map(x=>x.value);});
   document.getElementById("aj-cancel").onclick=()=>{const dirty=st.rows.length||st.f.name||st.pkgFile;if(dirty&&!confirm("Discard this job?"))return;S.addJob=null;location.hash="addjob";};
   document.getElementById("aj-save").onclick=async e=>{const err=document.getElementById("aj-err");err.textContent="";const b=e.target;
-    const v=readJobFields(main,"aj");const fe=jobFieldErr(v);if(fe){err.textContent=fe;return;}v.test=!!document.getElementById("aj-test").checked;
-    const c=checkLocs(st.rows,[]);if(c.errs.length){err.textContent=c.errs.slice(0,3).join(" ")+(c.errs.length>3?" (+"+(c.errs.length-3)+" more)":"");return;}
-    if(!c.used.length&&!confirm("Create the job with no locations? You can add them later."))return;
+    const v=readJobFields(main,"aj");const fe=jobFieldErr(v);if(fe){err.textContent=fe;return;}v.test=!!document.getElementById("aj-test").checked;const roOnly=v.billing==="roster";
+    const c=roOnly?{errs:[],used:[]}:checkLocs(st.rows,[]);if(c.errs.length){err.textContent=c.errs.slice(0,3).join(" ")+(c.errs.length>3?" (+"+(c.errs.length-3)+" more)":"");return;}
+    if(!roOnly&&!c.used.length&&!confirm("Create the job with no locations? You can add them later."))return;
     if(!canSave())return;b.disabled=true;
-    try{let pk=null;if(st.pkgFile){b.textContent="Uploading package…";pk=await storePackage(st.pkgFile);}
+    try{let pk=null;if(st.pkgFile&&!roOnly){b.textContent="Uploading package…";pk=await storePackage(st.pkgFile);}
       b.textContent="Saving…";const id=newId("j-");const now=new Date().toISOString();
       await commitIndex(ix=>{ix.jobs=ix.jobs||[];ix.jobs.push(Object.assign({id,archived:false,createdAt:now,createdBy:S.me.name,packages:pk?[pk]:[],poles:c.used.map((L,i)=>Object.assign({id:newId("p-")+i,n:i+1},L))},v));},"Workflow: add job");
       S.addJob=null;S.justAdded=id;toast("Job "+v.name+" created");location.hash="addjob";}
@@ -1198,7 +1199,7 @@ function renderJobEdit(){
   const st=S.jobEdit;
   main.innerHTML='<a class="back" href="#job-'+esc(j.id)+'">← '+esc(j.name)+'</a><section class="jobhead"><div><h1>Edit job</h1><div class="meta">Change the job details, pricing area, WO, and any location. Add rows for new locations, or remove ones that have no unit sheets (🔒 = has sheets). Nothing changes until you click Save changes.</div></div></section>'+
     '<section class="details" style="display:block"><fieldset style="grid-template-columns:repeat(auto-fill,minmax(220px,1fr))"><legend>Job</legend>'+jobFieldsHtml("je",st.f)+'<label class="f chk" for="je-arch"><input type="checkbox" id="je-arch"'+(st.archived?" checked":"")+"> Closed (hide from crews)</label>"+'<label class="f chk" for="je-test"><input type="checkbox" id="je-test"'+(st.test?" checked":"")+"> Test / example job — never counted in the UBL</label></fieldset></section>"+
-    '<h2 class="sec">Locations</h2><div id="je-grid"></div>'+
+    '<div data-nolocs><h2 class="sec">Locations</h2><div id="je-grid"></div></div><div class="note" data-bill="roster">Roster only: no locations are tracked. Any locations already on this job are kept but hidden.</div>'+
     '<div class="row-inline" style="justify-content:flex-end;margin-top:4px"><span class="err" id="je-err" role="alert" style="margin:0 auto 0 0"></span><button class="btn" type="button" id="je-cancel">Cancel</button><button class="btn primary" type="button" id="je-save">Save changes</button></div>';
   main.querySelectorAll("[id^=je-]").forEach(el=>{if(!/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)||el.id==="je-arch"||el.id==="je-test")return;el[el.tagName==="SELECT"?"onchange":"oninput"]=()=>{st.f[el.id.slice(3)]=el.value;};});
   document.getElementById("je-arch").onchange=e=>{st.archived=e.target.checked;};document.getElementById("je-test").onchange=e=>{st.test=e.target.checked;};
@@ -1207,6 +1208,12 @@ function renderJobEdit(){
   document.getElementById("je-save").onclick=async e=>{const err=document.getElementById("je-err");err.textContent="";const b=e.target;
     const v=readJobFields(main,"je");const fe=jobFieldErr(v,j.id);if(fe){err.textContent=fe;return;}v.archived=st.archived;v.test=st.test;
     if((j.billing||"units")!==v.billing&&sheets().some(s=>s.jobId===j.id)){err.textContent="This job already has sheets, so its billing type can't change. Set up a new job instead.";return;}
+    if(v.billing==="roster"){if(!canSave())return;b.disabled=true;
+      try{await commitIndex(ix=>{const t=(ix.jobs||[]).find(x=>x.id===j.id);if(!t)throw new Error("This job was removed by someone else.");const now=new Date().toISOString();
+          const changed=JOB_FIELDS.map(f=>f[0]).filter(k=>String(t[k]==null?"":t[k])!==String(v[k]));if(!!t.archived!==v.archived)changed.push(v.archived?"closed":"reopened");
+          Object.assign(t,v,{updatedAt:now,updatedBy:S.me.name});(t.log=t.log||[]).push({t:now,by:S.me.name,text:"Edited job"+(changed.length?": "+changed.join(", "):"")});},"Workflow: edit job");
+        S.jobEdit=null;toast("Job saved");location.hash="job-"+j.id;}
+      catch(x){err.textContent=errText(x);}finally{b.disabled=false;b.textContent="Save changes";}return;}
     const c=checkLocs(st.rows,[]);if(c.errs.length){err.textContent=c.errs.slice(0,3).join(" ")+(c.errs.length>3?" (+"+(c.errs.length-3)+" more)":"");return;}
     const keep=st.rows.filter(L=>Object.keys(L).some(k=>k[0]!=="_"&&String(L[k]).trim()));
     const keptIds=new Set(keep.map(L=>L._id).filter(Boolean));const removed=st.orig.filter(id=>!keptIds.has(id));

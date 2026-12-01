@@ -8,6 +8,7 @@
    Amounts are unrounded until the final total, the same as unit billing. */
 const isTe=d=>!!d&&d.kind==="te";
 const isTeJob=j=>!!j&&j.billing==="te";
+const isRoJob=j=>!!j&&j.billing==="roster"; /* roster-only job: shows on rosters and the HUD, no locations or unit sheets tracked */
 /* T&E pricing sets: one per contract (e.g. "2026–2028 T&E pricing"); each job picks one. A single sheet loaded before sets existed is shown as a set. */
 function teSets(){const ix=S.index||{};const out=(ix.teRateSets||[]).slice();if(ix.teRates)out.push(Object.assign({id:"legacy",name:teSetName(ix.teRates.years)},ix.teRates));return out;}
 const teSetById=id=>teSets().find(x=>x.id===id)||null;
