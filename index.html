@@ -198,6 +198,11 @@ label.chk input{width:auto}
 .pf-thumb{width:56px;height:42px;object-fit:cover;border-radius:4px;border:1px solid var(--line,#ccd);background:#eef;display:block}
 .pf-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px}
 .pf-grid .cl-row input{width:70px}
+
+/* Field HUD */
+.hud{border:1px solid var(--line,#d5dae6);border-radius:10px;padding:12px 14px;margin:0 0 16px;background:var(--card,#fff)}
+.hud-h{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+.hud-d input{margin-left:6px}
 /* ---- workflow additions ---- */
 th.num,td.num{text-align:right}
 table.static th{cursor:default}
@@ -1525,6 +1530,7 @@ function renderOverview(){
   const tq=(k,v,s,st,alert)=>'<button type="button" class="tile tbtn'+(alert?" alert":"")+'" data-st="'+st+'"><span class="k">'+esc(k)+'</span><span class="v">'+esc(v)+'</span><span class="s">'+esc(s)+"</span></button>";
   main.innerHTML=(crew?'<div class="cta"><div><b>My unit sheets</b><span class="sub">Fill out one sheet per location. Your Construction Manager reviews each sheet before it goes to billing.</span></div><button class="btn primary big w-only" type="button" id="cta-new">+ New unit sheet</button></div>':"")+
     (canUbl()?(()=>{const u=ublSum(ublRows());return'<a class="ublbar" href="#ubl"><span class="k">UBL — unbilled liabilities (running total)</span><span class="v">'+money(cents(u.total))+'</span><span class="s">'+UBL_STAGES.map(([k,l])=>esc(l)+" "+money(cents(u[k]))).join(" · ")+(u.unpriced?" · "+u.unpriced+" unpriced sheet"+(u.unpriced===1?"":"s")+" not included":"")+'</span><span class="go">Open UBL →</span></a>';})():"")+
+    hudHtml()+
     '<h2 class="sec">'+(crew?"My unit sheets":"Workflow")+'</h2><section class="tiles">'+
     tq("Awaiting CM signature",cnt(ST.SUB),"Sheets to review",ST.SUB)+tq("Returned to field",cnt(ST.RET),"Sent back for fixes",ST.RET,cnt(ST.RET)>0)+
     tq("Ready to bill",cnt(ST.OK)+cnt(ST.GF),"Signed by the CM",ST.OK)+tq("All open sheets",ss.filter(s=>s.status!==ST.INV).length,"Not yet invoiced","open")+"</section>"+
@@ -1539,7 +1545,7 @@ function renderOverview(){
   bindRows(tb,id=>location.hash="job-"+id);
   main.querySelectorAll(".tbtn").forEach(b=>b.onclick=()=>{S.f.status=b.dataset.st;S.f.job="";location.hash="sheets";});
   const oc=document.getElementById("ov-closed");if(oc)oc.onchange=()=>{S.showClosed=oc.checked;renderOverview();};
-  const cta=document.getElementById("cta-new");if(cta)cta.onclick=()=>openSheetForm(null);
+  const cta=document.getElementById("cta-new");if(cta)cta.onclick=()=>openSheetForm(null);bindHud();
 }
 
 /* ---------- GF sign-off: tick sheets, sign, and they move to Ready to bill ---------- */
@@ -3043,7 +3049,8 @@ function renderRoster(){
           (ed?'<div class="ro-acts"><button class="btn" type="button" data-adde="'+k+'">+ Add '+lab+" vehicle</button></div>":"");}).join("")+"</section>"+
       d.crews.map((c,ci)=>'<section class="ro-crew" data-ci="'+ci+'"><div class="ro-ch"><h2 class="sec" style="margin:0">Crew '+(ci+1)+(c.lead?" — "+esc(c.lead.name):"")+"</h2>"+(ed&&d.crews.length>1?'<button class="btn sm" type="button" data-rmcrew="'+ci+'">Remove crew</button>':"")+"</div>"+
         '<div class="tablebox"><table class="static ro-t">'+leadHead+"<tbody>"+leadRow("lead-"+ci,"Lead Lineman",c.lead,"Runs this crew")+"</tbody></table></div>"+
-        '<div class="ro-fields" style="margin-top:8px"><label class="f">T&amp;E job (for billing)<select data-ci="'+ci+'" data-k="jobId"'+(ed?"":" disabled")+'><option value="">None — payroll only</option>'+tj.map(j=>'<option value="'+esc(j.id)+'"'+(j.id===c.jobId?" selected":"")+">"+esc(j.name)+"</option>").join("")+(c.jobId&&!tj.some(j=>j.id===c.jobId)?'<option value="'+esc(c.jobId)+'" selected>'+esc((jobById(c.jobId)||{name:"(removed job)"}).name)+"</option>":"")+"</select></label>"+
+        '<div class="ro-fields" style="margin-top:8px"><label class="f">Work area<select data-ci="'+ci+'" data-k="area"'+(ed?"":" disabled")+'><option value="">— pick work area —</option>'+workAreas().concat(c.area&&workAreas().indexOf(c.area)<0?[c.area]:[]).map(a=>"<option"+(a===c.area?" selected":"")+">"+esc(a)+"</option>").join("")+"</select></label>"+
+          '<label class="f">T&amp;E job (for billing)<select data-ci="'+ci+'" data-k="jobId"'+(ed?"":" disabled")+'><option value="">None — payroll only</option>'+tj.map(j=>'<option value="'+esc(j.id)+'"'+(j.id===c.jobId?" selected":"")+">"+esc(j.name)+"</option>").join("")+(c.jobId&&!tj.some(j=>j.id===c.jobId)?'<option value="'+esc(c.jobId)+'" selected>'+esc((jobById(c.jobId)||{name:"(removed job)"}).name)+"</option>":"")+"</select></label>"+
           '<label class="f wide">Notes<input data-ci="'+ci+'" data-k="notes" value="'+esc(c.notes||"")+'"'+(ed?"":" disabled")+"></label></div>"+
         '<h3 class="pv-h3">Crew members ('+c.workers.length+")</h3>"+
         (c.workers.length?'<div class="tablebox"><table class="static ro-t"><thead><tr><th>Name</th><th>Classification</th><th class="num">ST</th><th class="num">OT</th><th class="num">DT</th><th class="num">Total</th><th></th></tr></thead><tbody>'+
@@ -3109,7 +3116,7 @@ function roValidate(d){roNorm(d);
     w.st=roNum(w.st);w.ot=roNum(w.ot);w.dt=roNum(w.dt);};
   check(d.gf,"General Foreman");check(d.foreman,"Foreman");
   RO_SUP.forEach(([k,f,lab])=>(d[f]||[]).forEach(e=>{const v=Number(e.h);if(e.h===""||!isFinite(v)||v<0||v>24)throw new Error(lab+" vehicle "+roVehTxt(e)+": hours must be 0–24.");e.h=v;}));
-  d.crews.forEach((c,ci)=>{const n="Crew "+(ci+1);if(!c.lead||!c.lead.name)throw new Error(n+": pick the Lead Lineman.");check(c.lead,n+" Lead Lineman");
+  d.crews.forEach((c,ci)=>{const n="Crew "+(ci+1);if(!c.area)throw new Error(n+": pick the work area.");if(!c.lead||!c.lead.name)throw new Error(n+": pick the Lead Lineman.");check(c.lead,n+" Lead Lineman");
     c.workers.forEach(w=>check(w,n));
     c.equip.forEach(e=>{const v=Number(e.h);if(!isFinite(v)||v<0||v>24)throw new Error(n+": "+e.desc+" hours must be 0–24.");e.h=v;
       if(c.jobId&&!(e.items||[]).length)throw new Error(n+": "+e.desc+(e.unitNo?" #"+e.unitNo:"")+" needs a rate item for T&E billing. Remove it and add it again with a rate item.");});});
@@ -3169,7 +3176,7 @@ function renderRosters(){
       (roNorm(r),"")+'<p style="margin:0 0 6px"><b>General Foreman:</b> '+esc((r.gf||{}).name||"—")+(r.gf?' <span class="sub">('+fmtN(r.gf.st)+" ST / "+fmtN(r.gf.ot)+" OT / "+fmtN(r.gf.dt)+" DT)</span>":"")+' &nbsp; <b>Foreman:</b> '+esc((r.foreman||{}).name||"—")+(r.foreman?' <span class="sub">('+fmtN(r.foreman.st)+" ST / "+fmtN(r.foreman.ot)+" OT / "+fmtN(r.foreman.dt)+" DT)</span>":"")+"</p>"+
       RO_SUP.map(([k,f,lab])=>(r[f]||[]).length?'<p class="sub" style="margin:0 0 6px">'+lab+" vehicle: "+r[f].map(v=>esc(roVehTxt(v))+" ("+fmtN(v.h)+" hrs)").join(", ")+"</p>":"").join("")+
       (r.crews||[]).map((c,ci)=>{const j=c.jobId?jobById(c.jobId):null;
-        return'<h3 class="pv-h3">Crew '+(ci+1)+(c.lead?" — Lead Lineman "+esc(c.lead.name):"")+(j?' · <span class="chip c-sch">'+esc(j.name)+" (T&amp;E)</span>":"")+"</h3>"+(c.notes?'<p class="sub" style="margin:0 0 6px">'+esc(c.notes)+"</p>":"")+
+        return'<h3 class="pv-h3">Crew '+(ci+1)+(c.lead?" — Lead Lineman "+esc(c.lead.name):"")+(c.area?' · <span class="chip c-done">'+esc(c.area)+"</span>":"")+(j?' · <span class="chip c-sch">'+esc(j.name)+" (T&amp;E)</span>":"")+"</h3>"+(c.notes?'<p class="sub" style="margin:0 0 6px">'+esc(c.notes)+"</p>":"")+
           '<div class="ro-two"><div class="tablebox"><table class="static"><thead><tr><th>Worker</th><th>Classification</th><th class="num">ST</th><th class="num">OT</th><th class="num">DT</th></tr></thead><tbody>'+(c.lead?[Object.assign({lead:1},c.lead)]:[]).concat(c.workers||[]).map(w=>"<tr><td><b>"+esc(w.name)+"</b></td><td>"+esc(w.role)+'</td><td class="mono num">'+fmtN(w.st)+'</td><td class="mono num">'+fmtN(w.ot)+'</td><td class="mono num">'+fmtN(w.dt)+"</td></tr>").join("")+"</tbody></table></div>"+
           '<div class="tablebox"><table class="static"><thead><tr><th>Equipment</th><th>Unit #</th><th class="num">Hours</th></tr></thead><tbody>'+((c.equip||[]).map(e=>"<tr><td>"+esc(e.desc)+'</td><td class="mono">'+esc(e.unitNo||"")+'</td><td class="mono num">'+fmtN(e.h)+"</td></tr>").join("")||'<tr><td colspan="3" class="sub">No equipment</td></tr>')+"</tbody></table></div></div>";}).join("")+"</section>").join("")
       :'<div class="empty"><b>No rosters for '+esc(roDay(day))+"</b>General Foremen create them from their home screen.</div>")+
@@ -3453,6 +3460,56 @@ function pfPrefillForm(m,p,slots,others,drawOthers){if(!p||!pfHas(p))return;cons
 function pfSheetSection(d){const j=jobById(d.jobId);const p=j&&poleById(j,d.poleId);if(!p||!p.pf||!Object.keys(p.pf.units||{}).length)return"";
   const sh=sheets().filter(s=>s.jobId===j.id&&s.poleId===p.id);const df=pfDiff(p,sh)||[];
   return'<h2 class="sec">Pre-flight plan vs unit sheets</h2>'+(df.length?'<div class="banner"><b>'+df.length+" difference"+(df.length===1?"":"s")+" from the pre-flight plan</b> (all "+sh.length+" unit sheet"+(sh.length===1?"":"s")+" for this location)<ul style=\"margin:4px 0 0\">"+pfDiffHtml(df)+"</ul></div>":'<p class="sub">The unit sheets for this location match the pre-flight plan.</p>');}
+
+/* ---------- Field HUD on the Overview (admin, billing, CM): crews, people and equipment by work area for a day, from the GFs' daily rosters ---------- */
+const WORK_AREAS_DEFAULT=["Western Mass","Boston North","Boston South","New Hampshire","Pittsburg","CT"];
+const workAreas=()=>((S.index&&S.index.workAreas)||WORK_AREAS_DEFAULT).slice();
+const canHud=()=>["admin","approver","gf"].includes(role());
+const HUD_DUE_HOUR=9;  /* a GF's roster counts as missing from 9:00 AM that day */
+/* equipment type from the unit's name and rate item */
+function eqType(e){const s=(String(e.desc||"")+" "+(e.items||[]).join(" ")).toLowerCase();
+  if(/bucket/.test(s))return"Bucket trucks";if(/digger|derrick/.test(s))return"Digger derricks";if(/trailer/.test(s))return"Trailers";
+  if(/pick ?up|pickup|chevy|silverado|1500|2500|3500|f-?150|f-?250|f-?350|ram\b/.test(s))return"Pickups";return"Other equipment";}
+const EQ_TYPES=["Bucket trucks","Digger derricks","Pickups","Trailers","Other equipment"];
+/* GFs expected to send a roster: anyone assigned to an active job */
+function hudExpected(){const p=(S.index&&S.index.profiles)||{};const ks=new Set();allJobs().filter(j=>!j.archived&&!j.test).forEach(j=>(j.gfKeys||[]).forEach(k=>{if(p[k]&&p[k].role==="crew")ks.add(k);}));
+  return[...ks].map(k=>({key:k,name:p[k].name})).sort((a,b)=>a.name.localeCompare(b.name));}
+/* is a missing roster on this date worth flagging? weekdays of the current week only, and today only from 9 AM */
+function hudDue(date){const today=todayStr();if(date>today)return false;const dow=new Date(date+"T12:00:00").getDay();if(dow===0||dow===6)return false;
+  if(date<weekMon(today))return false;if(date===today&&new Date().getHours()<HUD_DUE_HOUR)return false;return true;}
+function hudDay(date){const list=rosters().filter(r=>r.date===date);const A=new Map();
+  const get=a=>{const k=a||"Area not set";if(!A.has(k))A.set(k,{area:k,crews:0,people:new Set(),eq:new Map(),gfs:new Set(),wx:0,jobs:new Set()});return A.get(k);};
+  list.forEach(r=>{roNorm(r);const crews=r.crews||[];const supA=(crews.find(c=>c.area)||{}).area||"";
+    const sa=get(supA);sa.gfs.add(r.gfName);if(r.weather)sa.wx++;[r.gf,r.foreman].forEach(w=>{if(w&&w.name)sa.people.add(w.name.toLowerCase());});
+    (r.gfEquip||[]).concat(r.fmEquip||[]).forEach(e=>sa.eq.set(eqType(e)+"|"+e.desc+"#"+(e.unitNo||""),e));
+    crews.forEach(c=>{const a=get(c.area);a.crews++;a.gfs.add(r.gfName);if(c.jobId){const j=jobById(c.jobId);if(j)a.jobs.add(j.name);}
+      [c.lead].concat(c.workers||[]).forEach(w=>{if(w&&w.name)a.people.add(w.name.toLowerCase());});(c.equip||[]).forEach(e=>a.eq.set(eqType(e)+"|"+e.desc+"#"+(e.unitNo||""),e));});});
+  const areas=[...A.values()].map(a=>{const by={};EQ_TYPES.forEach(t=>by[t]=0);[...a.eq.keys()].forEach(k=>{by[k.split("|")[0]]++;});return Object.assign(a,{nPeople:a.people.size,nEq:a.eq.size,by});})
+    .sort((x,y)=>(x.area==="Area not set")-(y.area==="Area not set")||y.crews-x.crews||x.area.localeCompare(y.area));
+  const exp=hudExpected();const sent=new Set(list.map(r=>r.gfKey));const missing=hudDue(date)?exp.filter(g=>!sent.has(g.key)):[];
+  return{list,areas,exp,missing,sent,crews:areas.reduce((s,a)=>s+a.crews,0),people:areas.reduce((s,a)=>s+a.nPeople,0),eq:areas.reduce((s,a)=>s+a.nEq,0),wx:list.filter(r=>r.weather).length};}
+function hudWeekMissing(){const today=todayStr();const out=[];const exp=hudExpected();
+  roWeekDays(weekMon(today)).filter(d=>d<today&&hudDue(d)).forEach(d=>{const sent=new Set(rosters().filter(r=>r.date===d).map(r=>r.gfKey));exp.forEach(g=>{if(!sent.has(g.key))out.push({date:d,name:g.name,key:g.key});});});return out;}
+function hudHtml(){if(!canHud())return"";const date=S.hudDate||todayStr();const h=hudDay(date);const isToday=date===todayStr();
+  const before9=isToday&&new Date().getHours()<HUD_DUE_HOUR;const wk=hudWeekMissing();
+  return'<section class="hud" aria-label="Field HUD"><div class="hud-h"><h2 class="sec" style="margin:0">Field HUD</h2><label class="sub hud-d">Day <input type="date" id="hud-date" value="'+esc(date)+'" max="'+todayStr()+'"></label>'+
+      (isToday?"":'<button class="btn sm" type="button" id="hud-today">Today</button>')+(isAdmin()?'<button class="btn sm" type="button" id="hud-areas">Work areas</button>':"")+'<span class="sub">From the General Foremen\'s daily rosters · '+esc(roDay(date))+"</span></div>"+
+    '<section class="tiles">'+tile("Crews working",h.crews,h.list.length+" roster"+(h.list.length===1?"":"s")+" in"+(h.wx?" · "+h.wx+" weather day"+(h.wx===1?"":"s"):""),false)+tile("People",h.people,"On the rosters",false)+tile("Equipment out",h.eq,EQ_TYPES.filter(t=>h.areas.some(a=>a.by[t])).map(t=>h.areas.reduce((s,a)=>s+a.by[t],0)+" "+t.toLowerCase()).join(" · ")||"None on the rosters",false)+
+      tile("Rosters in",h.sent.size+" / "+h.exp.length,h.missing.length?h.missing.length+" missing":before9?"Due by 9:00 AM":"All in",h.missing.length>0)+"</section>"+
+    (h.missing.length?'<div class="banner bad">'+h.missing.map(g=>"<div><b>"+esc(g.name)+"</b> did not do a roster "+(isToday?"today":"on "+esc(roDay(date)))+".</div>").join("")+"</div>":"")+
+    (h.areas.length?'<div class="tablebox"><table class="static"><thead><tr><th>Work area</th><th class="num">Crews</th><th class="num">People</th>'+EQ_TYPES.map(t=>'<th class="num">'+esc(t)+"</th>").join("")+'<th class="num">Equipment total</th><th>General Foremen</th><th>T&amp;E jobs</th></tr></thead><tbody>'+
+      h.areas.map(a=>"<tr"+(a.area==="Area not set"?' class="removed"':"")+"><td><b>"+esc(a.area)+"</b>"+(a.wx?' <span class="chip c-sch">Weather</span>':"")+'</td><td class="mono num">'+a.crews+'</td><td class="mono num">'+a.nPeople+"</td>"+EQ_TYPES.map(t=>'<td class="mono num">'+(a.by[t]||"")+"</td>").join("")+'<td class="mono num"><b>'+a.nEq+"</b></td><td>"+esc([...a.gfs].join(", "))+'</td><td class="sub">'+esc([...a.jobs].join(", "))+"</td></tr>").join("")+
+      '</tbody><tfoot><tr><td><b>Total</b></td><td class="mono num"><b>'+h.crews+'</b></td><td class="mono num"><b>'+h.people+"</b></td>"+EQ_TYPES.map(t=>'<td class="mono num"><b>'+(h.areas.reduce((s,a)=>s+a.by[t],0)||"")+"</b></td>").join("")+'<td class="mono num"><b>'+h.eq+"</b></td><td></td><td></td></tr></tfoot></table></div>"
+      :'<div class="empty"><b>No rosters for '+esc(roDay(date))+"</b>"+(before9?"Rosters are due by 9:00 AM.":"Crews show here once the General Foremen send their daily rosters.")+"</div>")+
+    (wk.length?'<p class="sub" style="margin:6px 0 0"><b>Missing earlier this week:</b> '+wk.map(m=>esc(m.name)+" ("+esc(roDay(m.date))+")").join(", ")+"</p>":"")+
+    (h.areas.some(a=>a.area==="Area not set")?'<p class="sub" style="margin:4px 0 0">"Area not set" = rosters saved before work areas were added. Opening and saving them asks for the area.</p>':"")+
+    '<p class="sub" style="margin:4px 0 0">GF and Foreman vehicles count in the area of the roster\'s first crew. People and equipment are counted once per day per area.</p></section>';}
+function bindHud(){const d=document.getElementById("hud-date");if(!d)return;d.onchange=()=>{S.hudDate=d.value||todayStr();renderOverview();};
+  const t=document.getElementById("hud-today");if(t)t.onclick=()=>{S.hudDate="";renderOverview();};
+  const a=document.getElementById("hud-areas");if(a)a.onclick=openWorkAreas;}
+function openWorkAreas(){if(!isAdmin())return;const m=modal("Work areas",'<p class="sub" style="margin:0 0 8px">The areas a General Foreman can pick for each crew on the daily roster. One per line. Removing one here doesn\'t change rosters already saved.</p><label class="f wide">Work areas<textarea id="wa-t" rows="8">'+esc(workAreas().join("\n"))+"</textarea></label>",'<button class="btn" type="button" data-x>Cancel</button><button class="btn primary" type="button" id="wa-go">Save</button>');
+  m.querySelector("#wa-go").onclick=e=>busyRun(e.target,m,async()=>{const L=[...new Set(m.querySelector("#wa-t").value.split("\n").map(s=>s.trim()).filter(Boolean))];if(!L.length)throw new Error("Keep at least one work area.");if(!canSave())return;
+    await commitIndex(ix=>{ix.workAreas=L;},"Workflow: work areas");closeOverlay();refresh();toast("Work areas saved");});}
 
 initLogin();
 window.__wf={S,priceSheet,buildInvoice,priceTe,sheets,roCounts,roAggregate,roWeekDays,rosters,exportTemplate};

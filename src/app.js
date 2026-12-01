@@ -769,6 +769,7 @@ function renderOverview(){
   const tq=(k,v,s,st,alert)=>'<button type="button" class="tile tbtn'+(alert?" alert":"")+'" data-st="'+st+'"><span class="k">'+esc(k)+'</span><span class="v">'+esc(v)+'</span><span class="s">'+esc(s)+"</span></button>";
   main.innerHTML=(crew?'<div class="cta"><div><b>My unit sheets</b><span class="sub">Fill out one sheet per location. Your Construction Manager reviews each sheet before it goes to billing.</span></div><button class="btn primary big w-only" type="button" id="cta-new">+ New unit sheet</button></div>':"")+
     (canUbl()?(()=>{const u=ublSum(ublRows());return'<a class="ublbar" href="#ubl"><span class="k">UBL — unbilled liabilities (running total)</span><span class="v">'+money(cents(u.total))+'</span><span class="s">'+UBL_STAGES.map(([k,l])=>esc(l)+" "+money(cents(u[k]))).join(" · ")+(u.unpriced?" · "+u.unpriced+" unpriced sheet"+(u.unpriced===1?"":"s")+" not included":"")+'</span><span class="go">Open UBL →</span></a>';})():"")+
+    hudHtml()+
     '<h2 class="sec">'+(crew?"My unit sheets":"Workflow")+'</h2><section class="tiles">'+
     tq("Awaiting CM signature",cnt(ST.SUB),"Sheets to review",ST.SUB)+tq("Returned to field",cnt(ST.RET),"Sent back for fixes",ST.RET,cnt(ST.RET)>0)+
     tq("Ready to bill",cnt(ST.OK)+cnt(ST.GF),"Signed by the CM",ST.OK)+tq("All open sheets",ss.filter(s=>s.status!==ST.INV).length,"Not yet invoiced","open")+"</section>"+
@@ -783,7 +784,7 @@ function renderOverview(){
   bindRows(tb,id=>location.hash="job-"+id);
   main.querySelectorAll(".tbtn").forEach(b=>b.onclick=()=>{S.f.status=b.dataset.st;S.f.job="";location.hash="sheets";});
   const oc=document.getElementById("ov-closed");if(oc)oc.onchange=()=>{S.showClosed=oc.checked;renderOverview();};
-  const cta=document.getElementById("cta-new");if(cta)cta.onclick=()=>openSheetForm(null);
+  const cta=document.getElementById("cta-new");if(cta)cta.onclick=()=>openSheetForm(null);bindHud();
 }
 
 /* ---------- GF sign-off: tick sheets, sign, and they move to Ready to bill ---------- */
