@@ -976,12 +976,14 @@ async function createDoc(type,doc,hist){
 }
 
 /* ---------- auth ---------- */
-async function login(u,p){
-  const k=await userKey(u);const entry=S.config.users[k];
-  if(!entry)throw new Error("Username or password is incorrect.");
+async function tryUnwrap(k,p){const entry=S.config.users[k];if(!entry)return false;
   const wk=await pwKey(p,unb64(entry.salt),entry.iter,["unwrapKey"]);
-  try{S.dek=await subtle.unwrapKey("raw",unb64(entry.wrapped),wk,{name:"AES-GCM",iv:unb64(entry.iv)},{name:"AES-GCM",length:256},true,["encrypt","decrypt"]);}
-  catch(e){throw new Error("Username or password is incorrect.");}
+  try{S.dek=await subtle.unwrapKey("raw",unb64(entry.wrapped),wk,{name:"AES-GCM",iv:unb64(entry.iv)},{name:"AES-GCM",length:256},true,["encrypt","decrypt"]);return true;}catch(e){return false;}}
+async function login(u,p){
+  const k=await userKey(u);
+  /* a login made or reset after this page loaded isn't in the settings it loaded: fetch them again before saying no */
+  if(!(await tryUnwrap(k,p))){try{S.config=await pagesGet("config.json");}catch(e){}
+    if(!(await tryUnwrap(k,p))&&!(p!==p.trim()&&await tryUnwrap(k,p.trim())))throw new Error("Username or password is incorrect.");}
   S.myKey=k;S.me=null;await loadAll();
   if(!S.me)S.me={key:k,username:u.trim().toLowerCase(),name:u.trim(),role:"viewer"};
 }
@@ -1084,8 +1086,8 @@ function openLogins(){
     body.querySelector("#nu-gen").onclick=()=>{body.querySelector("#nu-pw").value=genPw();};
     body.querySelectorAll(".u[data-k]").forEach(row=>{const k=row.dataset.k;const p=(S.index.profiles||{})[k]||{};
       const sel=row.querySelector("[data-role]");if(sel)sel.onchange=async()=>{if(!hasToken()){toast("Connect saving in Settings first.");return;}try{await commitIndex(ix=>{ix.profiles[k]=Object.assign({},ix.profiles[k],{role:sel.value});},"Workflow: change role");toast(p.name+" is now "+ROLES[sel.value]);}catch(e){toast(errText(e));}};
-      const rs=row.querySelector("[data-reset]");if(rs)rs.onclick=async()=>{if(!hasToken()){toast("Connect saving in Settings first.");return;}const pw=genPw();
-        try{const entry=await wrapDek(pw);await commitConfig(c=>{c.users[k]=entry;},"Workflow: reset password");body.querySelector("#nu-done").innerHTML='<div class="okbox">New password for <b>'+esc(p.name)+'</b> ('+esc(p.username)+'): <code>'+esc(pw)+"</code><br>Give it to them directly. It is not shown again.</div>";}catch(e){toast(errText(e));}};
+      const rs=row.querySelector("[data-reset]");if(rs)rs.onclick=async()=>{if(!hasToken()){toast("Connect saving in Settings first.");return;}if(rs.disabled)return;rs.disabled=true;const pw=genPw();
+        try{const entry=await wrapDek(pw);await commitConfig(c=>{c.users[k]=entry;},"Workflow: reset password");body.querySelector("#nu-done").innerHTML='<div class="okbox">New password for <b>'+esc(p.name)+'</b> ('+esc(p.username)+'): <code>'+esc(pw)+"</code><br>Give it to them directly. It is not shown again.</div>";}catch(e){toast(errText(e));}finally{rs.disabled=false;}};
       const rm=row.querySelector("[data-rm]");if(rm)rm.onclick=()=>confirmBox("Remove "+(p.name||"this login")+"?","They will no longer be able to sign in with this login.","Remove login",async()=>{
         try{await commitConfig(c=>{delete c.users[k];},"Workflow: remove login");await commitIndex(ix=>{delete ix.profiles[k];},"Workflow: remove login profile");body.innerHTML=draw();bind();toast("Login removed");}catch(e){toast(errText(e));}},{danger:true});
     });
