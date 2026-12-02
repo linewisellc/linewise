@@ -5,6 +5,7 @@ const rpGfs=()=>{const p=rpProf();const keys=new Set(Object.keys(p).filter(k=>p[
   return[...keys].map(k=>({key:k,name:(p[k]&&p[k].name)||roGfName(k)})).sort((a,b)=>a.name.localeCompare(b.name));};
 const rpAddDays=(d,n)=>{const x=new Date(d+"T12:00:00");x.setDate(x.getDate()+n);return x.getFullYear()+"-"+String(x.getMonth()+1).padStart(2,"0")+"-"+String(x.getDate()).padStart(2,"0");};
 const rpWeekStart=d=>{const x=new Date(d+"T12:00:00");return rpAddDays(d,-((x.getDay()+6)%7));};
+const rpSpan=f=>1+Math.round((new Date(f.to+"T12:00:00")-new Date(f.from+"T12:00:00"))/864e5);
 const rpDay8=s=>String(s||"").slice(0,10);
 const rpLocalDay=iso=>{const x=new Date(iso);return isNaN(x)?rpDay8(iso):x.getFullYear()+"-"+String(x.getMonth()+1).padStart(2,"0")+"-"+String(x.getDate()).padStart(2,"0");};
 function rpFilterText(f){const j=f.job?jobById(f.job):null;const g=f.gf?rpGfs().find(x=>x.key===f.gf):null;
@@ -85,9 +86,9 @@ function rpHtml(R,stale){const T=R.T,P=R.priced;const mv=v=>money(v);
   const sec=(t,n)=>'<h2 class="sec" style="margin-top:18px">'+t+' <span class="sub">('+n+")</span></h2>";
   return(stale?'<div class="banner" style="margin:10px 0">The filters changed since this run. Run the report again to update it and to export.</div>':"")+
     '<p class="sub" style="margin:10px 0">Run by <b>'+esc(R.by)+"</b> · "+esc(fmtT(R.at))+" · "+esc(rpFilterText(R.f))+"</p>"+
-    '<section class="tiles">'+tile("Locations completed",String(T.locs),"Completed in this range",false)+tile("Unit sheets",String(T.sheets),fmtN(T.unitQty)+" units entered",false)+
-      (P?tile("Unit value",money(T.value),T.inc?"Some sheets can't be priced yet":"Quantity × rate",T.inc):"")+
-      tile("Crews worked",String(T.crews),T.people+" people on the rosters",false)+tile("Labor hours",fmtN(T.hrs),"ST + OT + DT",false)+tile("Equipment hours",fmtN(T.eqh),"From the rosters",false)+"</section>"+
+    (()=>{const nd=rpSpan(R.f);const avg=nd?T.locs/nd:0;return'<section class="tiles">'+tile("Locations completed",String(T.locs),R.locs.length?"In this report":"None in this range",false)+
+      (P?tile("Total units",money(T.value),T.inc?"Some sheets can't be priced yet — left out":fmtN(T.unitQty)+" units · quantity × rate",T.inc):tile("Total units",fmtN(T.unitQty),"Units entered",false))+
+      tile("Avg locations per day",avg.toLocaleString("en-US",{maximumFractionDigits:2}),T.locs+" location"+(T.locs===1?"":"s")+" ÷ "+nd+" day"+(nd===1?"":"s"),false);})()+"</section>"+
     (R.days.length>1||R.f.from!==R.f.to&&R.days.length?sec("By day",R.days.length+" day"+(R.days.length===1?"":"s")+(R.days.length<1+Math.round((new Date(R.f.to)-new Date(R.f.from))/864e5)?" with work":""))+'<div class="tablebox"><table class="static"><thead><tr><th>Day</th><th class="num">Locations completed</th><th class="num">Unit sheets</th>'+(P?'<th class="num">Unit value</th>':"")+'<th class="num">Crews</th><th class="num">People</th><th class="num">Labor hrs</th><th class="num">Equip hrs</th></tr></thead><tbody>'+
       R.days.map(d=>"<tr><td>"+esc(roDay(d.date))+'</td><td class="mono num">'+d.locs+'</td><td class="mono num">'+d.sheets+"</td>"+(P?'<td class="mono num">'+mv(d.value)+(d.inc?" *":"")+"</td>":"")+'<td class="mono num">'+d.crews+'</td><td class="mono num">'+d.people+'</td><td class="mono num">'+fmtN(d.hrs)+'</td><td class="mono num">'+fmtN(d.eqh)+"</td></tr>").join("")+"</tbody></table></div>":"")+
     sec("Locations completed",R.locs.length)+'<div class="tablebox"><table class="static"><thead><tr><th>Completed</th><th>Job</th><th>Location</th><th>Town</th><th>Marked by</th></tr></thead><tbody>'+
@@ -102,7 +103,7 @@ function rpHtml(R,stale){const T=R.T,P=R.priced;const mv=v=>money(v);
 async function rpExport(R){if(!R)return;const P=R.priced&&!S.hidePrices;const n=v=>v==null||!isFinite(v)?"":Math.round(v*100)/100;
   const stampRows=[["Daily Work Report",""],["Run by",R.by],["Run at",fmtT(R.at)],["Exported by",S.me.name],["Exported at",fmtT(new Date().toISOString())],["Dates",R.f.from===R.f.to?fmtD(R.f.from):fmtD(R.f.from)+" – "+fmtD(R.f.to)],
     ["Job",R.f.job?((jobById(R.f.job)||{}).name||""):"All jobs"],["General Foreman",R.f.gf?((rpGfs().find(g=>g.key===R.f.gf)||{}).name||""):"All General Foremen"],["",""],
-    ["Locations completed",R.T.locs],["Unit sheets",R.T.sheets],["Units entered",R.T.unitQty]].concat(P?[["Unit value (USD)",n(R.T.value)]].concat(R.T.inc?[["Note","Some unit sheets can't be priced yet; they are left out of the value."]]:[]):[])
+    ["Locations completed",R.T.locs],["Days in report",rpSpan(R.f)],["Avg locations per day",Math.round(R.T.locs/rpSpan(R.f)*100)/100],["Unit sheets",R.T.sheets],["Units entered",R.T.unitQty]].concat(P?[["Unit value (USD)",n(R.T.value)]].concat(R.T.inc?[["Note","Some unit sheets can't be priced yet; they are left out of the value."]]:[]):[])
     .concat([["Crews worked",R.T.crews],["People",R.T.people],["Labor hours",R.T.hrs],["Equipment hours",R.T.eqh],["",""],["Source","Linewise © 2026 LINEWISE L.L.C. · Licensed to P&G Power Co."]]);
   const book=[{name:"Summary",rows:stampRows},
     {name:"By Day",rows:[["Day","Locations completed","Unit sheets"].concat(P?["Unit value (USD)"]:[],["Crews","People","Labor hrs","Equipment hrs"])].concat(R.days.map(d=>[fmtD(d.date),d.locs,d.sheets].concat(P?[n(d.value)]:[],[d.crews,d.people,d.hrs,d.eqh])))},
