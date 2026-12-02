@@ -16,7 +16,7 @@ function roCounts(r){const ppl=new Set(),eq=new Set();let hrs=0;roPeople(r).forE
 /* equipment units known to the company: saved units + every unit seen on a weekly timesheet */
 function roUnits(){const out=[];const add=(u)=>{const k=teNorm(u.desc)+"#"+String(u.unitNo||"").trim();if(!u.desc||out.some(x=>x.k===k))return;out.push({k,desc:u.desc,unitNo:String(u.unitNo||"").trim(),items:(u.items||[]).filter(Boolean)});};
   ((S.index&&S.index.equipUnits)||[]).forEach(add);sheets().filter(isTe).forEach(s=>(s.equip||[]).forEach(add));
-  rosters().forEach(r=>(r.crews||[]).forEach(c=>(c.equip||[]).forEach(add)));
+  rosters().forEach(r=>roAllEq(r).forEach(add));
   return out.sort((a,b)=>a.desc.localeCompare(b.desc)||a.unitNo.localeCompare(b.unitNo,undefined,{numeric:true}));}
 function roGfName(gfKey){const p=S.index&&S.index.profiles&&S.index.profiles[gfKey];return p?p.name:(rosters().find(r=>r.gfKey===gfKey)||{}).gfName||"General Foreman";}
 
@@ -228,9 +228,11 @@ function roPickWorkers(st,ci,done){const d=st.doc;const on=new Set(roPeople(d).m
     closeOverlay();done();};}
 
 function roPickEquip(st,ci,done){const d=st.doc;const on=new Set(roAllEq(d).map(e=>teNorm(e.desc)+"#"+String(e.unitNo||"").trim()));const sup=typeof ci==="string";const supLab=ci==="gf"?"General Foreman":"Foreman";
-  const list=roUnits().filter(u=>!on.has(u.k));
+  /* this GF's own vehicles (used on their earlier rosters) go first, most recent first */
+  const mine=new Map();rosters().filter(r=>r.gfKey===d.gfKey&&r.date!==d.date).sort((a,b)=>b.date.localeCompare(a.date)).forEach(r=>roAllEq(r).forEach(e=>{const k=teNorm(e.desc)+"#"+String(e.unitNo||"").trim();if(!mine.has(k))mine.set(k,mine.size);}));
+  const list=roUnits().filter(u=>!on.has(u.k)).map(u=>Object.assign(u,{mine:mine.has(u.k)})).sort((a,b)=>(a.mine===b.mine?0:a.mine?-1:1)||(a.mine?mine.get(a.k)-mine.get(b.k):0));
   const m=modal(sup?"Add vehicle — "+supLab:"Add equipment — crew "+(ci+1),'<input type="search" id="re-q" placeholder="Search equipment or unit #…" aria-label="Search equipment" style="width:100%;padding:8px 10px;border:1px solid var(--field);border-radius:6px">'+
-    '<div class="ulist" id="re-list" style="max-height:40vh;overflow:auto;margin-top:8px">'+(list.length?list.map((u,i)=>'<label class="u" style="grid-template-columns:auto 1fr;cursor:pointer" data-hay="'+esc((u.desc+" "+u.unitNo+" "+u.items.join(" ")).toLowerCase())+'"><input type="checkbox" data-ui="'+i+'"><span><b>'+esc(u.desc)+"</b>"+(u.unitNo?' <span class="mono">#'+esc(u.unitNo)+"</span>":"")+'<br><span class="sub">'+(u.items.length?esc(u.items.join(" + ")):"No rate item")+"</span></span></label>").join(""):'<p class="sub">No saved equipment yet. Add a unit below.</p>')+"</div>"+
+    '<div class="ulist" id="re-list" style="max-height:40vh;overflow:auto;margin-top:8px">'+(list.length?list.map((u,i)=>'<label class="u" style="grid-template-columns:auto 1fr;cursor:pointer" data-hay="'+esc((u.desc+" "+u.unitNo+" "+u.items.join(" ")).toLowerCase())+'"><input type="checkbox" data-ui="'+i+'"><span><b>'+esc(u.desc)+"</b>"+(u.unitNo?' <span class="mono">#'+esc(u.unitNo)+"</span>":"")+(u.mine?' <span class="chip c-done">Used before</span>':"")+'<br><span class="sub">'+(u.items.length?esc(u.items.join(" + ")):"No rate item")+"</span></span></label>").join(""):'<p class="sub">No saved equipment yet. Add a unit below.</p>')+"</div>"+
     '<details style="margin-top:10px"'+(list.length?"":" open")+'><summary>Equipment not on the list</summary><div class="row-inline" style="gap:8px;flex-wrap:wrap;align-items:flex-end;margin-top:6px"><label class="f" style="flex:2 1 200px">Description<input id="re-nd" placeholder="e.g. Bucket Truck"></label><label class="f" style="flex:1 1 100px">Unit #<input id="re-nu"></label></div>'+
       '<div class="row-inline" style="gap:8px;flex-wrap:wrap;align-items:flex-end;margin-top:6px"><label class="f" style="flex:1 1 240px">Rate item (T&amp;E pricing)<span id="re-i1">'+equipSelect("")+'</span></label><label class="f" style="flex:1 1 240px">Second rate item (optional — e.g. pole trailer)<span id="re-i2">'+equipSelect("")+"</span></label></div>"+
       '<p class="sub" style="margin:4px 0 0">Saved to the company equipment list when you save the roster.</p></details>'+
