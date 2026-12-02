@@ -366,12 +366,17 @@ function route(){
   if(["invoices","invoice"].includes(S.view)&&!can.seeInvoices())S.view="overview";
   if(S.view==="ubl"&&!canUbl())S.view="overview";
   if(S.view==="timesheets"&&!canPayroll())S.view="overview";
-  const nav=role()==="crew"?(["jobs","paysheets","shutdowns","digsafe"].includes(S.view)?S.view:"sheets"):S.view==="preflight"?"jobs":S.view==="sheet"&&isTe(S.docs.get(S.docId))?"timesheets":{sheet:"overview",sheets:"overview",job:"overview",invoice:"invoices","addjob-new":"addjob",jobedit:"addjob",roster:"rosters"}[S.view]||S.view;
+  const nav=role()==="crew"?(["jobs","shutdowns","digsafe"].includes(S.view)?"jobs":S.view==="paysheets"?"paysheets":"sheets"):S.view==="preflight"?"jobs":S.view==="sheet"&&isTe(S.docs.get(S.docId))?"timesheets":{sheet:"overview",sheets:"overview",job:"overview",invoice:"invoices","addjob-new":"jobs",addjob:"jobs",jobedit:"jobs",shutdowns:"jobs",digsafe:"jobs",roster:"rosters"}[S.view]||S.view;
   if(S.view!=="jobedit")S.jobEdit=null;
   document.querySelectorAll("[data-nav]").forEach(a=>{if(a.dataset.nav===nav)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");});
   refresh();window.scrollTo(0,0);
 }
 window.addEventListener("hashchange",route);
+/* Jobs area: the job list, Shutdowns, Dig Safe and Add Job share one set of tabs under Jobs */
+function jobsSubtabs(v){const act=v==="addjob-new"?"addjob":v;const sd=jobs().filter(j=>!j.archived).reduce((a,j)=>a+(j.poles||[]).filter(sdOn).length,0),ds=dsAlertCount();
+  const t=[["jobs","Jobs",""],["shutdowns","Shutdowns",sd],["digsafe","Dig Safe",ds]].concat(isBill()&&role()!=="crew"?[["addjob","Add Job",""]]:[]);
+  main.insertAdjacentHTML("afterbegin",'<div class="subtabs" role="tablist" aria-label="Jobs" style="margin-bottom:16px">'+t.map(([h,l,n])=>'<button role="tab" type="button" data-jt="'+h+'" aria-selected="'+(h===act)+'">'+l+(n?' <span style="font-size:12px;margin-left:6px;padding:0 6px;border-radius:3px;background:var(--info-bg);color:var(--navy);letter-spacing:0">'+n+"</span>":"")+"</button>").join("")+"</div>");
+  main.querySelectorAll("[data-jt]").forEach(b=>b.onclick=()=>{location.hash=b.dataset.jt;});}
 function visibleSheets(){let all=sheets();if(role()==="crew")all=all.filter(s=>s.createdByKey===S.myKey);return all;}
 function refresh(){
   if(!S.loaded)return;
@@ -383,6 +388,7 @@ function refresh(){
   const v=S.view;
   if(v==="sheet")renderSheet();else if(v==="invoice")renderInvoice();else if(v==="invoices")renderInvoices();
   else if(v==="job")renderJob();else if(v==="addjob")renderAddJob();else if(v==="addjob-new")renderAddJobForm();else if(v==="jobedit")renderJobEdit();else if(v==="rates")renderRates();else if(v==="ubl")renderUbl();else if(v==="sheets")renderSheets();else if(v==="timesheets")renderTimesheets();else if(v==="roster")renderRoster();else if(v==="rosters")renderRosters();else if(v==="reports")renderReports();else if(v==="jobs")renderJobsList();else if(v==="paysheets")renderPaysheets();else if(v==="shutdowns")renderShutdowns();else if(v==="digsafe")renderDigSafe();else if(v==="preflight")renderPreflight();else renderOverview();
+  if(["jobs","shutdowns","digsafe","addjob","addjob-new"].includes(v))jobsSubtabs(v);
 }
 
 /* ---------- pricing (rates from the template's Unit Rate Master; no rounding until display / final total) ---------- */
