@@ -3055,7 +3055,7 @@ function renderRoster(){
       '<div class="ro-acts"><button class="btn" type="button" id="ro-fresh">Start fresh</button><span class="sub">Copied rosters keep the General Foreman, Foreman, crews, Lead Linemen, crew members and equipment; hours reset to '+(d.weather?"2 ST":"8 ST + 2 OT")+".</span></div></section>":"")+
     (showStart?"":
       '<section class="ro-crew ro-top"><h2 class="sec" style="margin:0 0 8px">Supervision</h2><div class="tablebox"><table class="static ro-t">'+leadHead+"<tbody>"+
-        leadRow("gf","General Foreman",d.gf,"Creating this roster")+leadRow("foreman","Foreman",d.foreman,"Oversees all crews")+"</tbody></table></div>"+
+        leadRow("gf","General Foreman",d.gf,"Creating this roster")+leadRow("foreman","Foreman",d.foreman,"Optional · oversees all crews")+"</tbody></table></div>"+
         RO_SUP.map(([k,f,lab])=>{const L=roEq(d,k);return'<h3 class="pv-h3">'+lab+" vehicles ("+L.length+')<span class="sub" style="text-transform:none;letter-spacing:0;font-weight:400"> · pay sheet only, not billed on T&amp;E</span></h3>'+
           (L.length?'<div class="tablebox"><table class="static ro-t"><thead><tr><th>Vehicle</th><th>Unit #</th><th class="num">Hours</th><th></th></tr></thead><tbody>'+L.map((e,i)=>"<tr><td><b>"+esc(e.desc)+"</b>"+(e.isNew?' <span class="chip c-sch">New</span>':"")+'</td><td class="mono">'+esc(e.unitNo||"")+'</td><td><input type="number" min="0" max="24" step="0.5" inputmode="decimal" data-vk="'+k+'" data-ei="'+i+'" value="'+esc(e.h)+'" aria-label="Hours for '+esc(e.desc)+'"'+(ed?"":" disabled")+"></td><td>"+(ed?'<button class="btn sm" type="button" data-rmv="'+k+"-"+i+'" aria-label="Remove '+esc(e.desc)+'">✕</button>':"")+"</td></tr>").join("")+"</tbody></table></div>":'<p class="sub" style="margin:0">No vehicle yet.</p>')+
           (ed?'<div class="ro-acts"><button class="btn" type="button" data-adde="'+k+'">+ Add '+lab+" vehicle</button></div>":"");}).join("")+"</section>"+
@@ -3120,13 +3120,12 @@ function renderRoster(){
 function roValidate(d){roNorm(d);
   if(!d.crews.length)throw new Error("Add a crew.");const seen=new Map();let ppl=0,hrs=0;
   if(!d.gf||!d.gf.name)throw new Error("Pick the General Foreman at the top.");
-  if(!d.foreman||!d.foreman.name)throw new Error("Pick the Foreman who oversees the crews.");
   const check=(w,where)=>{const k=w.name.toLowerCase();if(seen.has(k))throw new Error(w.name+" is listed as "+seen.get(k)+" and "+where+". Put each person on the roster once per day.");seen.set(k,where);
     if(!w.role)throw new Error(where+": pick a classification for "+w.name+".");
     ["st","ot","dt"].forEach(h=>{const v=w[h];if(v!==""&&v!=null&&(!isFinite(Number(v))||Number(v)<0))throw new Error(where+": "+w.name+" "+h.toUpperCase()+" hours aren't a number.");});
     const t=roNum(w.st)+roNum(w.ot)+roNum(w.dt);if(t>24)throw new Error(where+": "+w.name+" has "+fmtN(t)+" hours. A day can't be more than 24.");ppl++;hrs+=t;
     w.st=roNum(w.st);w.ot=roNum(w.ot);w.dt=roNum(w.dt);};
-  check(d.gf,"General Foreman");check(d.foreman,"Foreman");
+  check(d.gf,"General Foreman");if(d.foreman&&d.foreman.name)check(d.foreman,"Foreman");else{d.foreman=null;if((d.fmEquip||[]).length)throw new Error("Foreman vehicles are listed but no Foreman is picked. Pick the Foreman or remove those vehicles.");}
   RO_SUP.forEach(([k,f,lab])=>(d[f]||[]).forEach(e=>{const v=Number(e.h);if(e.h===""||!isFinite(v)||v<0||v>24)throw new Error(lab+" vehicle "+roVehTxt(e)+": hours must be 0–24.");e.h=v;}));
   d.crews.forEach((c,ci)=>{const n="Crew "+(ci+1);if(!c.area)throw new Error(n+": pick the work area.");if(!c.lead||!c.lead.name)throw new Error(n+": pick the Lead Lineman.");check(c.lead,n+" Lead Lineman");
     c.workers.forEach(w=>check(w,n));
