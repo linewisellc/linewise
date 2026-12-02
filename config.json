@@ -2,7 +2,7 @@
  "app": "Linewise",
  "version": 1,
  "repo": {
-  "owner": "pgpowerbilling",
+  "owner": "linewise-llc",
   "repo": "eversource-workflow",
   "branch": "main",
   "base": ""
