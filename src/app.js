@@ -1492,5 +1492,5 @@ function printInvoice(i){
 }
 
 initLogin();
-window.__wf={S,priceSheet,buildInvoice,priceTe,sheets,roCounts,roAggregate,roWeekDays,rosters,exportTemplate};
+window.__wf={S,priceSheet,buildInvoice,priceTe,sheets,roCounts,roAggregate,roWeekDays,rosters,exportTemplate,rpBuild,jobs,unitMap};
 })();

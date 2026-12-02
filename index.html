@@ -3700,6 +3700,7 @@ const rpGfs=()=>{const p=rpProf();const keys=new Set(Object.keys(p).filter(k=>p[
 const rpAddDays=(d,n)=>{const x=new Date(d+"T12:00:00");x.setDate(x.getDate()+n);return x.getFullYear()+"-"+String(x.getMonth()+1).padStart(2,"0")+"-"+String(x.getDate()).padStart(2,"0");};
 const rpWeekStart=d=>{const x=new Date(d+"T12:00:00");return rpAddDays(d,-((x.getDay()+6)%7));};
 const rpDay8=s=>String(s||"").slice(0,10);
+const rpLocalDay=iso=>{const x=new Date(iso);return isNaN(x)?rpDay8(iso):x.getFullYear()+"-"+String(x.getMonth()+1).padStart(2,"0")+"-"+String(x.getDate()).padStart(2,"0");};
 function rpFilterText(f){const j=f.job?jobById(f.job):null;const g=f.gf?rpGfs().find(x=>x.key===f.gf):null;
   return(f.from===f.to?fmtD(f.from):fmtD(f.from)+" – "+fmtD(f.to))+" · Job: "+(j?j.name:"All")+" · General Foreman: "+(g?g.name:"All");}
 
@@ -3717,9 +3718,20 @@ function rpBuild(f){const inR=d=>!!d&&d>=f.from&&d<=f.to;const priced=can.seePri
     pl.forEach(l=>{const k=r.j.id+"|"+l.key;const e=um.get(k)||{job:r.j.name,workType:l.workType,item:l.item,qty:0,ext:0,miss:false,sheets:new Set()};e.qty+=Number(l.qty)||0;if(l.ext==null)e.miss=true;else e.ext+=l.ext;e.sheets.add(r.s.id);um.set(k,e);});});
   const units=[...um.values()].sort((a,b)=>a.job.localeCompare(b.job)||String(a.workType).localeCompare(String(b.workType))||String(a.item).localeCompare(String(b.item)));
   /* locations completed (completed date in range) */
-  const locs=[];js.forEach(j=>(j.poles||[]).forEach(p=>{const d=rpDay8(p.completed);if(!inR(d))return;
-    if(f.gf&&!(j.gfKeys||[]).includes(f.gf)&&!sheets().some(s=>s.jobId===j.id&&s.poleId===p.id&&rpSheetGf(s,f.gf)))return;
-    locs.push({date:d,j,p,by:p.completedBy||""});}));
+  /* a location counts as complete the same way the job page shows it: a completed date set by hand, a unit sheet sent in as complete
+     (dated by the sheet's work date) or, on T&E jobs, the Complete box */
+  const allSh=sheets();const locs=[];js.forEach(j=>(j.poles||[]).forEach(p=>{const psh=allSh.filter(s=>s.jobId===j.id&&s.poleId===p.id);if(workSt(j,p,psh).k!=="done")return;
+    let d="",by="";const done=psh.filter(s=>s.status!==ST.STA&&s.workDate).sort((a,b)=>rpDay8(a.workDate).localeCompare(rpDay8(b.workDate)));
+    if(isTeJob(j)&&p.teDone){d=rpLocalDay(p.teDone.at);by=p.teDone.by||"";}
+    else if(p.completed){d=rpDay8(p.completed);by=p.completedBy||"";}
+    else if(done.length){d=rpDay8(done[0].workDate);by="Sheet "+(done[0].no||"")+(done[0].crew?" · "+done[0].crew:"");}
+    if(!inR(d))return;
+    if(f.gf&&!psh.some(s=>rpSheetGf(s,f.gf))&&!(!psh.length&&(j.gfKeys||[]).includes(f.gf)))return;
+    locs.push({date:d,j,p,by});}));
+  /* sheets sent in as complete for a location that isn't on the job's location list still count, once per location */
+  const extra=new Map();allSh.filter(s=>!isTe(s)&&s.status!==ST.STA&&jIds.has(s.jobId)&&!poleById(jobById(s.jobId),s.poleId)).sort((a,b)=>rpDay8(a.workDate).localeCompare(rpDay8(b.workDate))).forEach(s=>{
+    const k=s.jobId+"|"+String(s.poleText||s.id).trim().toLowerCase();if(extra.has(k))return;extra.set(k,1);const d=rpDay8(s.workDate);if(!inR(d)||(f.gf&&!rpSheetGf(s,f.gf)))return;
+    locs.push({date:d,j:jobById(s.jobId),p:{n:"",street:s.poleText||"Location not on the list",esPole:"",town:"",ticket:""},by:"Sheet "+(s.no||"")+(s.crew?" · "+s.crew:"")+" (not on the location list)"});});
   locs.sort((a,b)=>a.date.localeCompare(b.date)||a.j.name.localeCompare(b.j.name)||(a.p.n||0)-(b.p.n||0));
   /* crews from the rosters */
   const crews=[];rosters().filter(r=>inR(r.date)&&(!f.gf||r.gfKey===f.gf)).forEach(r=>{roNorm(r);(r.crews||[]).forEach((c,ci)=>{if(f.job&&c.jobId!==f.job)return;if(!f.job&&c.jobId){const cj=jobById(c.jobId);if(cj&&cj.test)return;}
@@ -3767,13 +3779,13 @@ function rpHtml(R,stale){const T=R.T,P=R.priced;const mv=v=>money(v);
   const sec=(t,n)=>'<h2 class="sec" style="margin-top:18px">'+t+' <span class="sub">('+n+")</span></h2>";
   return(stale?'<div class="banner" style="margin:10px 0">The filters changed since this run. Run the report again to update it and to export.</div>':"")+
     '<p class="sub" style="margin:10px 0">Run by <b>'+esc(R.by)+"</b> · "+esc(fmtT(R.at))+" · "+esc(rpFilterText(R.f))+"</p>"+
-    '<section class="tiles">'+tile("Locations completed",String(T.locs),"Completed date in range",false)+tile("Unit sheets",String(T.sheets),fmtN(T.unitQty)+" units entered",false)+
+    '<section class="tiles">'+tile("Locations completed",String(T.locs),"Completed in this range",false)+tile("Unit sheets",String(T.sheets),fmtN(T.unitQty)+" units entered",false)+
       (P?tile("Unit value",money(T.value),T.inc?"Some sheets can't be priced yet":"Quantity × rate",T.inc):"")+
       tile("Crews worked",String(T.crews),T.people+" people on the rosters",false)+tile("Labor hours",fmtN(T.hrs),"ST + OT + DT",false)+tile("Equipment hours",fmtN(T.eqh),"From the rosters",false)+"</section>"+
     (R.days.length>1||R.f.from!==R.f.to&&R.days.length?sec("By day",R.days.length+" day"+(R.days.length===1?"":"s")+(R.days.length<1+Math.round((new Date(R.f.to)-new Date(R.f.from))/864e5)?" with work":""))+'<div class="tablebox"><table class="static"><thead><tr><th>Day</th><th class="num">Locations completed</th><th class="num">Unit sheets</th>'+(P?'<th class="num">Unit value</th>':"")+'<th class="num">Crews</th><th class="num">People</th><th class="num">Labor hrs</th><th class="num">Equip hrs</th></tr></thead><tbody>'+
       R.days.map(d=>"<tr><td>"+esc(roDay(d.date))+'</td><td class="mono num">'+d.locs+'</td><td class="mono num">'+d.sheets+"</td>"+(P?'<td class="mono num">'+mv(d.value)+(d.inc?" *":"")+"</td>":"")+'<td class="mono num">'+d.crews+'</td><td class="mono num">'+d.people+'</td><td class="mono num">'+fmtN(d.hrs)+'</td><td class="mono num">'+fmtN(d.eqh)+"</td></tr>").join("")+"</tbody></table></div>":"")+
     sec("Locations completed",R.locs.length)+'<div class="tablebox"><table class="static"><thead><tr><th>Completed</th><th>Job</th><th>Location</th><th>Town</th><th>Marked by</th></tr></thead><tbody>'+
-      (R.locs.map(l=>"<tr><td>"+esc(fmtD(l.date))+"</td><td>"+esc(l.j.name)+'</td><td class="wrapc"><span class="mono sub">#'+esc(l.p.n)+"</span> "+esc(poleLabel(l.p))+"</td><td>"+esc(l.p.town||"")+"</td><td>"+esc(l.by)+"</td></tr>").join("")||'<tr><td colspan="5" class="sub">No locations completed in this range.</td></tr>')+"</tbody></table></div>"+
+      (R.locs.map(l=>"<tr><td>"+esc(fmtD(l.date))+"</td><td>"+esc(l.j.name)+'</td><td class="wrapc">'+(l.p.n!==""&&l.p.n!=null?'<span class="mono sub">#'+esc(l.p.n)+"</span> ":"")+esc(l.p.esPole?poleLabel(l.p):l.p.street)+"</td><td>"+esc(l.p.town||"")+"</td><td>"+esc(l.by)+"</td></tr>").join("")||'<tr><td colspan="5" class="sub">No locations completed in this range.</td></tr>')+"</tbody></table></div>"+
     sec("Units",R.units.length+" unit types")+'<div class="tablebox"><table class="static"><thead><tr><th>Job</th><th>Work type</th><th>Unit</th><th class="num">Qty</th><th class="num">Sheets</th>'+(P?'<th class="num">Value</th>':"")+"</tr></thead><tbody>"+
       (R.units.map(u=>"<tr><td>"+esc(u.job)+"</td><td>"+esc(u.workType)+'</td><td class="wrapc"><b>'+esc(u.item)+'</b></td><td class="mono num">'+fmtN(u.qty)+'</td><td class="mono num">'+u.sheets.size+"</td>"+(P?'<td class="mono num">'+(u.miss?'<span class="late">Not priced</span>':mv(u.ext))+"</td>":"")+"</tr>").join("")||'<tr><td colspan="6" class="sub">No unit sheets with a work date in this range.</td></tr>')+"</tbody></table></div>"+
     (R.shRows.length?'<details style="margin-top:8px"><summary>Unit sheets ('+R.shRows.length+")</summary>"+'<div class="tablebox"><table class="static"><thead><tr><th>Sheet</th><th>Work date</th><th>Job</th><th>Location</th><th>Crew</th><th>Status</th><th>Units</th>'+(P?'<th class="num">Value</th>':"")+"</tr></thead><tbody>"+
@@ -3797,7 +3809,7 @@ async function rpExport(R){if(!R)return;const P=R.priced&&!S.hidePrices;const n=
   await rpLog("Exported to Excel",R.f);}
 
 initLogin();
-window.__wf={S,priceSheet,buildInvoice,priceTe,sheets,roCounts,roAggregate,roWeekDays,rosters,exportTemplate};
+window.__wf={S,priceSheet,buildInvoice,priceTe,sheets,roCounts,roAggregate,roWeekDays,rosters,exportTemplate,rpBuild,jobs,unitMap};
 })();
 </script>
 </body>
