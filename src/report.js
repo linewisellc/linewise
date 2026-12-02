@@ -5,6 +5,7 @@ const rpGfs=()=>{const p=rpProf();const keys=new Set(Object.keys(p).filter(k=>p[
   return[...keys].map(k=>({key:k,name:(p[k]&&p[k].name)||roGfName(k)})).sort((a,b)=>a.name.localeCompare(b.name));};
 const rpAddDays=(d,n)=>{const x=new Date(d+"T12:00:00");x.setDate(x.getDate()+n);return x.getFullYear()+"-"+String(x.getMonth()+1).padStart(2,"0")+"-"+String(x.getDate()).padStart(2,"0");};
 const rpWeekStart=d=>{const x=new Date(d+"T12:00:00");return rpAddDays(d,-((x.getDay()+6)%7));};
+const rpCharged=s=>[ST.GF,ST.OK,ST.INV].includes(s.status);
 const rpSpan=f=>1+Math.round((new Date(f.to+"T12:00:00")-new Date(f.from+"T12:00:00"))/864e5);
 const rpDay8=s=>String(s||"").slice(0,10);
 const rpLocalDay=iso=>{const x=new Date(iso);return isNaN(x)?rpDay8(iso):x.getFullYear()+"-"+String(x.getMonth()+1).padStart(2,"0")+"-"+String(x.getDate()).padStart(2,"0");};
@@ -47,10 +48,10 @@ function rpBuild(f){const inR=d=>!!d&&d>=f.from&&d<=f.to;const priced=can.seePri
   crews.sort((a,b)=>a.date.localeCompare(b.date)||a.gf.localeCompare(b.gf)||a.n-b.n);
   /* by day */
   const days=[];for(let d=f.from;d<=f.to&&days.length<370;d=rpAddDays(d,1)){const sr=shRows.filter(r=>r.date===d),cr=crews.filter(c=>c.date===d);
-    days.push({date:d,locs:locs.filter(l=>l.date===d).length,sheets:sr.length,value:sr.reduce((a,r)=>a+(r.total||0),0),inc:sr.some(r=>r.incomplete),crews:cr.length,people:cr.reduce((a,c)=>a+c.people,0),hrs:cr.reduce((a,c)=>a+c.hrs,0),eqh:cr.reduce((a,c)=>a+c.eqh,0)});}
+    days.push({date:d,locs:locs.filter(l=>l.date===d).length,sheets:sr.length,value:sr.filter(r=>rpCharged(r.s)).reduce((a,r)=>a+(r.total||0),0),inc:sr.some(r=>r.incomplete&&rpCharged(r.s)),crews:cr.length,people:cr.reduce((a,c)=>a+c.people,0),hrs:cr.reduce((a,c)=>a+c.hrs,0),eqh:cr.reduce((a,c)=>a+c.eqh,0)});}
   /* long ranges: list only the days something happened */
   if(days.length>14)for(let i=days.length-1;i>=0;i--){const d=days[i];if(!d.locs&&!d.sheets&&!d.crews)days.splice(i,1);}
-  const T={locs:locs.length,sheets:shRows.length,unitQty:units.reduce((a,u)=>a+u.qty,0),value:shRows.reduce((a,r)=>a+(r.total||0),0),inc:shRows.some(r=>r.incomplete),crews:crews.length,people:new Set(crews.flatMap(c=>c.names?c.names.toLowerCase().split(", "):[])).size,hrs:crews.reduce((a,c)=>a+c.hrs,0),eqh:crews.reduce((a,c)=>a+c.eqh,0)};
+  const T={locs:locs.length,sheets:shRows.length,unitQty:units.reduce((a,u)=>a+u.qty,0),value:shRows.filter(r=>rpCharged(r.s)).reduce((a,r)=>a+(r.total||0),0),inc:shRows.some(r=>r.incomplete&&rpCharged(r.s)),charged:shRows.filter(r=>rpCharged(r.s)).length,crews:crews.length,people:new Set(crews.flatMap(c=>c.names?c.names.toLowerCase().split(", "):[])).size,hrs:crews.reduce((a,c)=>a+c.hrs,0),eqh:crews.reduce((a,c)=>a+c.eqh,0)};
   return{f,priced,shRows,units,locs,crews,days,T};}
 
 function renderReports(){
@@ -87,9 +88,9 @@ function rpHtml(R,stale){const T=R.T,P=R.priced;const mv=v=>money(v);
   return(stale?'<div class="banner" style="margin:10px 0">The filters changed since this run. Run the report again to update it and to export.</div>':"")+
     '<p class="sub" style="margin:10px 0">Run by <b>'+esc(R.by)+"</b> · "+esc(fmtT(R.at))+" · "+esc(rpFilterText(R.f))+"</p>"+
     (()=>{const nd=rpSpan(R.f);const avg=nd?T.locs/nd:0;return'<section class="tiles">'+tile("Locations completed",String(T.locs),R.locs.length?"In this report":"None in this range",false)+
-      (P?tile("Total units",money(T.value),T.inc?"Some sheets can't be priced yet — left out":fmtN(T.unitQty)+" units · quantity × rate",T.inc):tile("Total units",fmtN(T.unitQty),"Units entered",false))+
+      (P?tile("Total amount charged",money(T.value),T.inc?"Some approved sheets can't be priced yet — left out":T.charged+" CM-approved sheet"+(T.charged===1?"":"s"),T.inc):tile("Total amount charged","—","Prices are hidden",false))+
       tile("Avg locations per day",avg.toLocaleString("en-US",{maximumFractionDigits:2}),T.locs+" location"+(T.locs===1?"":"s")+" ÷ "+nd+" day"+(nd===1?"":"s"),false);})()+"</section>"+
-    (R.days.length>1||R.f.from!==R.f.to&&R.days.length?sec("By day",R.days.length+" day"+(R.days.length===1?"":"s")+(R.days.length<1+Math.round((new Date(R.f.to)-new Date(R.f.from))/864e5)?" with work":""))+'<div class="tablebox"><table class="static"><thead><tr><th>Day</th><th class="num">Locations completed</th><th class="num">Unit sheets</th>'+(P?'<th class="num">Unit value</th>':"")+'<th class="num">Crews</th><th class="num">People</th><th class="num">Labor hrs</th><th class="num">Equip hrs</th></tr></thead><tbody>'+
+    (R.days.length>1||R.f.from!==R.f.to&&R.days.length?sec("By day",R.days.length+" day"+(R.days.length===1?"":"s")+(R.days.length<1+Math.round((new Date(R.f.to)-new Date(R.f.from))/864e5)?" with work":""))+'<div class="tablebox"><table class="static"><thead><tr><th>Day</th><th class="num">Locations completed</th><th class="num">Unit sheets</th>'+(P?'<th class="num">Amount charged</th>':"")+'<th class="num">Crews</th><th class="num">People</th><th class="num">Labor hrs</th><th class="num">Equip hrs</th></tr></thead><tbody>'+
       R.days.map(d=>"<tr><td>"+esc(roDay(d.date))+'</td><td class="mono num">'+d.locs+'</td><td class="mono num">'+d.sheets+"</td>"+(P?'<td class="mono num">'+mv(d.value)+(d.inc?" *":"")+"</td>":"")+'<td class="mono num">'+d.crews+'</td><td class="mono num">'+d.people+'</td><td class="mono num">'+fmtN(d.hrs)+'</td><td class="mono num">'+fmtN(d.eqh)+"</td></tr>").join("")+"</tbody></table></div>":"")+
     sec("Locations completed",R.locs.length)+'<div class="tablebox"><table class="static"><thead><tr><th>Completed</th><th>Job</th><th>Location</th><th>Town</th><th>Marked by</th></tr></thead><tbody>'+
       (R.locs.map(l=>"<tr><td>"+esc(fmtD(l.date))+"</td><td>"+esc(l.j.name)+'</td><td class="wrapc">'+(l.p.n!==""&&l.p.n!=null?'<span class="mono sub">#'+esc(l.p.n)+"</span> ":"")+esc(l.p.esPole?poleLabel(l.p):l.p.street)+"</td><td>"+esc(l.p.town||"")+"</td><td>"+esc(l.by)+"</td></tr>").join("")||'<tr><td colspan="5" class="sub">No locations completed in this range.</td></tr>')+"</tbody></table></div>"+
@@ -103,10 +104,10 @@ function rpHtml(R,stale){const T=R.T,P=R.priced;const mv=v=>money(v);
 async function rpExport(R){if(!R)return;const P=R.priced&&!S.hidePrices;const n=v=>v==null||!isFinite(v)?"":Math.round(v*100)/100;
   const stampRows=[["Daily Work Report",""],["Run by",R.by],["Run at",fmtT(R.at)],["Exported by",S.me.name],["Exported at",fmtT(new Date().toISOString())],["Dates",R.f.from===R.f.to?fmtD(R.f.from):fmtD(R.f.from)+" – "+fmtD(R.f.to)],
     ["Job",R.f.job?((jobById(R.f.job)||{}).name||""):"All jobs"],["General Foreman",R.f.gf?((rpGfs().find(g=>g.key===R.f.gf)||{}).name||""):"All General Foremen"],["",""],
-    ["Locations completed",R.T.locs],["Days in report",rpSpan(R.f)],["Avg locations per day",Math.round(R.T.locs/rpSpan(R.f)*100)/100],["Unit sheets",R.T.sheets],["Units entered",R.T.unitQty]].concat(P?[["Unit value (USD)",n(R.T.value)]].concat(R.T.inc?[["Note","Some unit sheets can't be priced yet; they are left out of the value."]]:[]):[])
+    ["Locations completed",R.T.locs],["Days in report",rpSpan(R.f)],["Avg locations per day",Math.round(R.T.locs/rpSpan(R.f)*100)/100],["Unit sheets",R.T.sheets],["Units entered",R.T.unitQty]].concat(P?[["Total amount charged (USD)",n(R.T.value)],["Counts","Unit sheets approved by the CM (Ready to bill or Invoiced), by work date"]].concat(R.T.inc?[["Note","Some approved unit sheets can't be priced yet; they are left out of the amount."]]:[]):[])
     .concat([["Crews worked",R.T.crews],["People",R.T.people],["Labor hours",R.T.hrs],["Equipment hours",R.T.eqh],["",""],["Source","Linewise © 2026 LINEWISE L.L.C. · Licensed to P&G Power Co."]]);
   const book=[{name:"Summary",rows:stampRows},
-    {name:"By Day",rows:[["Day","Locations completed","Unit sheets"].concat(P?["Unit value (USD)"]:[],["Crews","People","Labor hrs","Equipment hrs"])].concat(R.days.map(d=>[fmtD(d.date),d.locs,d.sheets].concat(P?[n(d.value)]:[],[d.crews,d.people,d.hrs,d.eqh])))},
+    {name:"By Day",rows:[["Day","Locations completed","Unit sheets"].concat(P?["Amount charged (USD)"]:[],["Crews","People","Labor hrs","Equipment hrs"])].concat(R.days.map(d=>[fmtD(d.date),d.locs,d.sheets].concat(P?[n(d.value)]:[],[d.crews,d.people,d.hrs,d.eqh])))},
     {name:"Locations Completed",rows:[["Completed","Job","Loc #","Street","ES pole","Ticket","Town","Marked by"]].concat(R.locs.map(l=>[fmtD(l.date),l.j.name,l.p.n==null?"":l.p.n,l.p.street||"",l.p.esPole||"",l.p.ticket||"",l.p.town||"",l.by]))},
     {name:"Units",rows:[["Job","Work type","Unit","Qty","Sheets"].concat(P?["Value (USD)"]:[])].concat(R.units.map(u=>[u.job,u.workType||"",u.item,u.qty,u.sheets.size].concat(P?[u.miss?"Not priced":n(u.ext)]:[])))},
     {name:"Unit Sheets",rows:[["Sheet","Work date","Job","Location","Crew","Status","Units"].concat(P?["Value (USD)"]:[])].concat(R.shRows.map(r=>[r.s.no||"",fmtD(r.date),r.j.name,r.loc,r.s.crew||"",ST_LABEL[r.s.status]||r.s.status||"",r.units].concat(P?[r.incomplete?"Not priced":n(r.total)]:[])))},
