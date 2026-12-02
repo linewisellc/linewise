@@ -115,7 +115,11 @@ function renderRoster(){
   const d=roNorm(st.doc);const ed=canRoEdit(d.gfKey);const back=role()==="crew"?"#sheets":"#rosters";
   const prevs=rosters().filter(r=>r.gfKey===d.gfKey&&r.date<d.date).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,30);
   const empty=!d.foreman&&!d.crews.some(c=>c.lead||c.workers.length||c.equip.length);const showStart=ed&&!st.id&&!st.started&&empty;
-  const tj=jobs().filter(j=>!j.archived&&(isTeJob(j)||isRoJob(j)));
+  /* every active job can be picked for a crew; jobs this GF is assigned to are listed first */
+  const tjMine=j=>(j.gfKeys||[]).includes(d.gfKey);
+  const tj=jobs().filter(j=>!j.archived).sort((a,b)=>(tjMine(a)===tjMine(b)?0:tjMine(a)?-1:1)||a.name.localeCompare(b.name));
+  const tjOpt=(j,c)=>'<option value="'+esc(j.id)+'"'+(j.id===c.jobId?" selected":"")+">"+esc(j.name)+(isTeJob(j)?" (T&E billing)":isRoJob(j)?" (roster only)":" (unit billing)")+"</option>";
+  const tjGroups=c=>{const m=tj.filter(tjMine),o=tj.filter(j=>!tjMine(j));return m.length?'<optgroup label="Your jobs">'+m.map(j=>tjOpt(j,c)).join("")+"</optgroup>"+(o.length?'<optgroup label="Other jobs">'+o.map(j=>tjOpt(j,c)).join("")+"</optgroup>":""):o.map(j=>tjOpt(j,c)).join("");};
   const used=new Set(roPeople(d).map(w=>w.name.toLowerCase()));
   const names=[...new Set(((S.index&&S.index.roster)||[]).map(p=>p.name).concat(roPeople(d).map(w=>w.name)))].sort((a,b)=>a.localeCompare(b));
   const pick=(slot,cur,lab)=>'<select data-pick="'+slot+'" aria-label="'+lab+'"'+(ed?"":" disabled")+'><option value="">— pick —</option>'+names.filter(n=>n===cur||!used.has(n.toLowerCase())).map(n=>"<option"+(n===cur?" selected":"")+">"+esc(n)+"</option>").join("")+"</select>";
@@ -139,7 +143,7 @@ function renderRoster(){
       d.crews.map((c,ci)=>'<section class="ro-crew" data-ci="'+ci+'"><div class="ro-ch"><h2 class="sec" style="margin:0">Crew '+(ci+1)+(c.lead?" — "+esc(c.lead.name):"")+"</h2>"+(ed&&d.crews.length>1?'<button class="btn sm" type="button" data-rmcrew="'+ci+'">Remove crew</button>':"")+"</div>"+
         '<div class="tablebox"><table class="static ro-t">'+leadHead+"<tbody>"+leadRow("lead-"+ci,"Lead Lineman",c.lead,"Runs this crew")+"</tbody></table></div>"+
         '<div class="ro-fields" style="margin-top:8px"><label class="f">Work area<select data-ci="'+ci+'" data-k="area"'+(ed?"":" disabled")+'><option value="">— pick work area —</option>'+workAreas().concat(c.area&&workAreas().indexOf(c.area)<0?[c.area]:[]).map(a=>"<option"+(a===c.area?" selected":"")+">"+esc(a)+"</option>").join("")+"</select></label>"+
-          '<label class="f">Job<select data-ci="'+ci+'" data-k="jobId"'+(ed?"":" disabled")+'><option value="">None — payroll only</option>'+tj.map(j=>'<option value="'+esc(j.id)+'"'+(j.id===c.jobId?" selected":"")+">"+esc(j.name)+(isTeJob(j)?" (T&E billing)":" (roster only)")+"</option>").join("")+(c.jobId&&!tj.some(j=>j.id===c.jobId)?'<option value="'+esc(c.jobId)+'" selected>'+esc((jobById(c.jobId)||{name:"(removed job)"}).name)+"</option>":"")+"</select></label>"+
+          '<label class="f">Job<select data-ci="'+ci+'" data-k="jobId"'+(ed?"":" disabled")+'><option value="">None — payroll only</option>'+tjGroups(c)+(c.jobId&&!tj.some(j=>j.id===c.jobId)?'<option value="'+esc(c.jobId)+'" selected>'+esc((jobById(c.jobId)||{name:"(removed job)"}).name)+"</option>":"")+"</select></label>"+
           '<label class="f wide">Notes<input data-ci="'+ci+'" data-k="notes" value="'+esc(c.notes||"")+'"'+(ed?"":" disabled")+"></label></div>"+
         '<h3 class="pv-h3">Crew members ('+c.workers.length+")</h3>"+
         (c.workers.length?'<div class="tablebox"><table class="static ro-t"><thead><tr><th>Name</th><th>Classification</th><th class="num">ST</th><th class="num">OT</th><th class="num">DT</th><th class="num">Total</th><th></th></tr></thead><tbody>'+
