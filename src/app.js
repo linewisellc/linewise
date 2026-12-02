@@ -355,13 +355,14 @@ function route(){
   else if(h.indexOf("roster-")===0){S.view="roster";S.docId=h.slice(7);}
   else if(h.indexOf("pf-")===0){S.view="preflight";S.docId=h.slice(3);}
   else if(h.indexOf("job-")===0){const id=h.slice(4);if(S.view!=="job"||S.docId!==id){S.jobTab=null;S.pf={q:"",st:""};}S.view="job";S.docId=id;}
-  else if(["invoices","addjob","addjob-new","rates","sheets","ubl","timesheets","rosters","jobs","paysheets","shutdowns","digsafe"].includes(h))S.view=h;else S.view="overview";
+  else if(["invoices","addjob","addjob-new","rates","sheets","ubl","timesheets","rosters","jobs","paysheets","shutdowns","digsafe","reports"].includes(h))S.view=h;else S.view="overview";
   if(role()==="crew"&&!["sheet","job","roster","jobs","paysheets","shutdowns","digsafe","preflight"].includes(S.view))S.view="sheets";
   if(S.view==="preflight"&&role()==="crew"&&!jobAssigned(jobById(S.docId))){S.view="sheets";setTimeout(()=>toast("That job isn\u2019t assigned to you."),50);}
   if(["roster","rosters"].includes(S.view)&&!canRosters())S.view="overview";
   if(S.view==="job"&&role()==="crew"&&!jobAssigned(jobById(S.docId))){S.view="sheets";setTimeout(()=>toast("That job isn\u2019t assigned to you."),50);}
   if(S.view!=="roster")S.rEdit=null;  /* General Foremen: their own sheets + job pages (no pricing) */
   if(S.view==="rates"&&!canRates())S.view="overview";
+  if(S.view==="reports"&&!canReports())S.view="overview";
   if(["invoices","invoice"].includes(S.view)&&!can.seeInvoices())S.view="overview";
   if(S.view==="ubl"&&!canUbl())S.view="overview";
   if(S.view==="timesheets"&&!canPayroll())S.view="overview";
@@ -378,10 +379,10 @@ function refresh(){
   set("ct-jobs",jobs().filter(j=>!j.archived).length||"");
   set("ct-ready",sheets().filter(isReady).length||"");set("ct-ts",sheets().filter(s=>isTe(s)&&s.status===ST.SUB).length||"");set("ct-sd",jobs().filter(j=>!j.archived).reduce((a,j)=>a+(j.poles||[]).filter(sdOn).length,0)||"");set("ct-ds",dsAlertCount()||"");
   document.getElementById("btn-new").hidden=!can.newSheet();
-  document.querySelectorAll("[data-nav=rates]").forEach(a=>a.hidden=!canRates());document.querySelectorAll("[data-nav=invoices]").forEach(a=>a.hidden=!can.seeInvoices());document.querySelectorAll("[data-nav=ubl]").forEach(a=>a.hidden=!canUbl());document.querySelectorAll("[data-nav=timesheets]").forEach(a=>a.hidden=!canPayroll());document.querySelectorAll("[data-nav=rosters]").forEach(a=>a.hidden=!canRosters()||role()==="crew");
+  document.querySelectorAll("[data-nav=rates]").forEach(a=>a.hidden=!canRates());document.querySelectorAll("[data-nav=reports]").forEach(a=>a.hidden=!canReports());document.querySelectorAll("[data-nav=invoices]").forEach(a=>a.hidden=!can.seeInvoices());document.querySelectorAll("[data-nav=ubl]").forEach(a=>a.hidden=!canUbl());document.querySelectorAll("[data-nav=timesheets]").forEach(a=>a.hidden=!canPayroll());document.querySelectorAll("[data-nav=rosters]").forEach(a=>a.hidden=!canRosters()||role()==="crew");
   const v=S.view;
   if(v==="sheet")renderSheet();else if(v==="invoice")renderInvoice();else if(v==="invoices")renderInvoices();
-  else if(v==="job")renderJob();else if(v==="addjob")renderAddJob();else if(v==="addjob-new")renderAddJobForm();else if(v==="jobedit")renderJobEdit();else if(v==="rates")renderRates();else if(v==="ubl")renderUbl();else if(v==="sheets")renderSheets();else if(v==="timesheets")renderTimesheets();else if(v==="roster")renderRoster();else if(v==="rosters")renderRosters();else if(v==="jobs")renderJobsList();else if(v==="paysheets")renderPaysheets();else if(v==="shutdowns")renderShutdowns();else if(v==="digsafe")renderDigSafe();else if(v==="preflight")renderPreflight();else renderOverview();
+  else if(v==="job")renderJob();else if(v==="addjob")renderAddJob();else if(v==="addjob-new")renderAddJobForm();else if(v==="jobedit")renderJobEdit();else if(v==="rates")renderRates();else if(v==="ubl")renderUbl();else if(v==="sheets")renderSheets();else if(v==="timesheets")renderTimesheets();else if(v==="roster")renderRoster();else if(v==="rosters")renderRosters();else if(v==="reports")renderReports();else if(v==="jobs")renderJobsList();else if(v==="paysheets")renderPaysheets();else if(v==="shutdowns")renderShutdowns();else if(v==="digsafe")renderDigSafe();else if(v==="preflight")renderPreflight();else renderOverview();
 }
 
 /* ---------- pricing (rates from the template's Unit Rate Master; no rounding until display / final total) ---------- */

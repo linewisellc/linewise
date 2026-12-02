@@ -1,0 +1,103 @@
+/* ---------- Daily Work Report (Admin + Construction Manager): locations completed, units, crews — by day, job or General Foreman; Excel export; every run is logged ---------- */
+const canReports=()=>["admin","gf"].includes(role());
+const rpProf=()=>(S.index&&S.index.profiles)||{};
+const rpGfs=()=>{const p=rpProf();const keys=new Set(Object.keys(p).filter(k=>p[k].role==="crew"));rosters().forEach(r=>{if(r.gfKey)keys.add(r.gfKey);});
+  return[...keys].map(k=>({key:k,name:(p[k]&&p[k].name)||roGfName(k)})).sort((a,b)=>a.name.localeCompare(b.name));};
+const rpAddDays=(d,n)=>{const x=new Date(d+"T12:00:00");x.setDate(x.getDate()+n);return x.getFullYear()+"-"+String(x.getMonth()+1).padStart(2,"0")+"-"+String(x.getDate()).padStart(2,"0");};
+const rpWeekStart=d=>{const x=new Date(d+"T12:00:00");return rpAddDays(d,-((x.getDay()+6)%7));};
+const rpDay8=s=>String(s||"").slice(0,10);
+function rpFilterText(f){const j=f.job?jobById(f.job):null;const g=f.gf?rpGfs().find(x=>x.key===f.gf):null;
+  return(f.from===f.to?fmtD(f.from):fmtD(f.from)+" – "+fmtD(f.to))+" · Job: "+(j?j.name:"All")+" · General Foreman: "+(g?g.name:"All");}
+
+/* who a unit sheet belongs to: the General Foreman who entered it, else the job's assigned GFs */
+function rpSheetGf(s,gf){const p=rpProf()[s.createdByKey];if(p&&p.role==="crew")return s.createdByKey===gf;const j=jobById(s.jobId);return!!(j&&(j.gfKeys||[]).includes(gf));}
+
+function rpBuild(f){const inR=d=>!!d&&d>=f.from&&d<=f.to;const priced=can.seePrice();
+  const js=jobs().filter(j=>!j.test&&(!f.job||j.id===f.job));const jIds=new Set(js.map(j=>j.id));
+  /* unit sheets by work date (any stage) */
+  const sh=sheets().filter(s=>!isTe(s)&&jIds.has(s.jobId)&&inR(rpDay8(s.workDate))&&(!f.gf||rpSheetGf(s,f.gf))).sort((a,b)=>rpDay8(a.workDate).localeCompare(rpDay8(b.workDate))||String(a.no).localeCompare(String(b.no)));
+  const shRows=sh.map(s=>{const pr=priced?priceSheet(s):null;const j=jobById(s.jobId);
+    return{s,j,date:rpDay8(s.workDate),loc:sheetPoleText(s),units:unitsText(s),pr,total:pr?pr.total:null,incomplete:!!(pr&&pr.total==null&&(s.lines||[]).length)};});
+  /* units summed per job + unit */
+  const um=new Map();shRows.forEach(r=>{const pl=r.pr?r.pr.lines:(r.s.lines||[]).map(l=>{const u=unitInfo(l.key);return{key:l.key,workType:u.workType,item:u.item,qty:Number(l.qty),rate:null,ext:null};});
+    pl.forEach(l=>{const k=r.j.id+"|"+l.key;const e=um.get(k)||{job:r.j.name,workType:l.workType,item:l.item,qty:0,ext:0,miss:false,sheets:new Set()};e.qty+=Number(l.qty)||0;if(l.ext==null)e.miss=true;else e.ext+=l.ext;e.sheets.add(r.s.id);um.set(k,e);});});
+  const units=[...um.values()].sort((a,b)=>a.job.localeCompare(b.job)||String(a.workType).localeCompare(String(b.workType))||String(a.item).localeCompare(String(b.item)));
+  /* locations completed (completed date in range) */
+  const locs=[];js.forEach(j=>(j.poles||[]).forEach(p=>{const d=rpDay8(p.completed);if(!inR(d))return;
+    if(f.gf&&!(j.gfKeys||[]).includes(f.gf)&&!sheets().some(s=>s.jobId===j.id&&s.poleId===p.id&&rpSheetGf(s,f.gf)))return;
+    locs.push({date:d,j,p,by:p.completedBy||""});}));
+  locs.sort((a,b)=>a.date.localeCompare(b.date)||a.j.name.localeCompare(b.j.name)||(a.p.n||0)-(b.p.n||0));
+  /* crews from the rosters */
+  const crews=[];rosters().filter(r=>inR(r.date)&&(!f.gf||r.gfKey===f.gf)).forEach(r=>{roNorm(r);(r.crews||[]).forEach((c,ci)=>{if(f.job&&c.jobId!==f.job)return;if(!f.job&&c.jobId){const cj=jobById(c.jobId);if(cj&&cj.test)return;}
+    const ppl=(c.lead?[c.lead]:[]).concat(c.workers||[]).filter(w=>w&&w.name);const hrs=ppl.reduce((a,w)=>a+roNum(w.st)+roNum(w.ot)+roNum(w.dt),0);const eqh=(c.equip||[]).reduce((a,e)=>a+roNum(e.h),0);
+    crews.push({date:r.date,gf:r.gfName,gfKey:r.gfKey,n:ci+1,lead:c.lead?c.lead.name:"",area:c.area||"",job:c.jobId?((jobById(c.jobId)||{}).name||""):"",people:ppl.length,names:ppl.map(w=>w.name).join(", "),hrs,equip:(c.equip||[]).map(roVehTxt).join(", "),eqh,weather:!!r.weather});});});
+  crews.sort((a,b)=>a.date.localeCompare(b.date)||a.gf.localeCompare(b.gf)||a.n-b.n);
+  /* by day */
+  const days=[];for(let d=f.from;d<=f.to&&days.length<370;d=rpAddDays(d,1)){const sr=shRows.filter(r=>r.date===d),cr=crews.filter(c=>c.date===d);
+    days.push({date:d,locs:locs.filter(l=>l.date===d).length,sheets:sr.length,value:sr.reduce((a,r)=>a+(r.total||0),0),inc:sr.some(r=>r.incomplete),crews:cr.length,people:cr.reduce((a,c)=>a+c.people,0),hrs:cr.reduce((a,c)=>a+c.hrs,0),eqh:cr.reduce((a,c)=>a+c.eqh,0)});}
+  /* long ranges: list only the days something happened */
+  if(days.length>14)for(let i=days.length-1;i>=0;i--){const d=days[i];if(!d.locs&&!d.sheets&&!d.crews)days.splice(i,1);}
+  const T={locs:locs.length,sheets:shRows.length,unitQty:units.reduce((a,u)=>a+u.qty,0),value:shRows.reduce((a,r)=>a+(r.total||0),0),inc:shRows.some(r=>r.incomplete),crews:crews.length,people:new Set(crews.flatMap(c=>c.names?c.names.toLowerCase().split(", "):[])).size,hrs:crews.reduce((a,c)=>a+c.hrs,0),eqh:crews.reduce((a,c)=>a+c.eqh,0)};
+  return{f,priced,shRows,units,locs,crews,days,T};}
+
+function renderReports(){
+  if(!S.rp)S.rp={f:{from:todayStr(),to:todayStr(),job:"",gf:""},run:null};const st=S.rp,f=st.f;
+  const js=jobs().filter(j=>!j.test).sort((a,b)=>(a.archived===b.archived?0:a.archived?1:-1)||a.name.localeCompare(b.name));const gfs=rpGfs();
+  const log=((S.index&&S.index.reportLog)||[]).slice().reverse();
+  const stale=st.run&&JSON.stringify(st.run.f)!==JSON.stringify(f);
+  main.innerHTML='<section class="jobhead"><div><h1>Daily Work Report</h1><div class="meta"><span>Locations completed, units and crews worked — by day, job or General Foreman</span></div></div><div class="acts"><button class="btn" type="button" id="rp-x"'+(st.run&&!stale?"":" disabled")+'>Export to Excel</button></div></section>'+
+    '<div class="filters" style="flex-wrap:wrap;gap:8px;align-items:flex-end">'+
+      '<label class="f" style="margin:0">From<input type="date" id="rp-from" value="'+esc(f.from)+'"></label><label class="f" style="margin:0">To<input type="date" id="rp-to" value="'+esc(f.to)+'"></label>'+
+      '<label class="f" style="margin:0;min-width:200px">Job<select id="rp-job"><option value="">All jobs</option>'+js.map(j=>'<option value="'+esc(j.id)+'"'+(j.id===f.job?" selected":"")+">"+esc(j.name)+(j.archived?" (closed)":"")+"</option>").join("")+"</select></label>"+
+      '<label class="f" style="margin:0;min-width:200px">General Foreman<select id="rp-gf"><option value="">All General Foremen</option>'+gfs.map(g=>'<option value="'+esc(g.key)+'"'+(g.key===f.gf?" selected":"")+">"+esc(g.name)+"</option>").join("")+"</select></label>"+
+      '<span style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn sm" type="button" data-q="today">Today</button><button class="btn sm" type="button" data-q="yest">Yesterday</button><button class="btn sm" type="button" data-q="week">This week</button><button class="btn sm" type="button" data-q="lweek">Last week</button></span>'+
+      '<button class="btn primary" type="button" id="rp-run">Run report</button></div>'+
+    '<div id="rp-out">'+(st.run?rpHtml(st.run,stale):'<div class="empty"><b>Pick the dates and filters, then Run report</b>Each run is logged with who ran it and when.</div>')+"</div>"+
+    '<h2 class="sec" style="margin-top:22px">Report history</h2><div class="tablebox"><table class="static"><thead><tr><th>Run</th><th>By</th><th>Action</th><th>Filters</th></tr></thead><tbody>'+
+      (log.slice(0,50).map(e=>"<tr><td>"+esc(fmtT(e.at))+"</td><td>"+esc(e.by)+"</td><td>"+esc(e.action)+'</td><td class="wrapc sub">'+esc(e.filters)+"</td></tr>").join("")||'<tr><td colspan="4" class="sub">No reports run yet.</td></tr>')+"</tbody></table></div>";
+  const g=id=>document.getElementById(id);
+  const sync=()=>{f.from=g("rp-from").value||todayStr();f.to=g("rp-to").value||f.from;if(f.to<f.from){const t=f.from;f.from=f.to;f.to=t;}f.job=g("rp-job").value;f.gf=g("rp-gf").value;};
+  ["rp-from","rp-to","rp-job","rp-gf"].forEach(id=>g(id).onchange=()=>{sync();renderReports();});
+  main.querySelectorAll("[data-q]").forEach(b=>b.onclick=()=>{const t=todayStr();const q=b.dataset.q;
+    if(q==="today"){f.from=f.to=t;}else if(q==="yest"){f.from=f.to=rpAddDays(t,-1);}else if(q==="week"){f.from=rpWeekStart(t);f.to=t;}else{f.from=rpAddDays(rpWeekStart(t),-7);f.to=rpAddDays(f.from,6);}renderReports();});
+  g("rp-run").onclick=async e=>{sync();if(rpAddDays(f.from,366)<=f.to){toast("Pick a range of one year or less.");return;}
+    const at=new Date().toISOString();st.run=Object.assign(rpBuild(Object.assign({},f)),{at,by:S.me.name});renderReports();await rpLog("Ran report",f,at);};
+  const x=g("rp-x");if(x)x.onclick=async()=>{const t=x.textContent;x.disabled=true;x.textContent="Exporting…";try{await rpExport(st.run);}catch(e){toast(errText(e),7000);}finally{x.disabled=false;x.textContent=t;}};
+  main.querySelectorAll("[data-sheet]").forEach(tr=>{tr.style.cursor="pointer";tr.onclick=()=>{location.hash="sheet-"+tr.dataset.sheet;};});}
+
+async function rpLog(action,f,at){if(!hasToken()||!S.canWrite)return;
+  try{await commitIndex(ix=>{ix.reportLog=ix.reportLog||[];ix.reportLog.push({at:at||new Date().toISOString(),by:S.me.name,byKey:S.myKey,action,filters:rpFilterText(f)});if(ix.reportLog.length>500)ix.reportLog=ix.reportLog.slice(-500);},"Workflow: report run");
+    if(S.view==="reports")renderReports();}catch(e){toast("The report ran, but the run couldn't be logged: "+errText(e),7000);}}
+
+function rpHtml(R,stale){const T=R.T,P=R.priced;const mv=v=>money(v);
+  const sec=(t,n)=>'<h2 class="sec" style="margin-top:18px">'+t+' <span class="sub">('+n+")</span></h2>";
+  return(stale?'<div class="banner" style="margin:10px 0">The filters changed since this run. Run the report again to update it and to export.</div>':"")+
+    '<p class="sub" style="margin:10px 0">Run by <b>'+esc(R.by)+"</b> · "+esc(fmtT(R.at))+" · "+esc(rpFilterText(R.f))+"</p>"+
+    '<section class="tiles">'+tile("Locations completed",String(T.locs),"Completed date in range",false)+tile("Unit sheets",String(T.sheets),fmtN(T.unitQty)+" units entered",false)+
+      (P?tile("Unit value",money(T.value),T.inc?"Some sheets can't be priced yet":"Quantity × rate",T.inc):"")+
+      tile("Crews worked",String(T.crews),T.people+" people on the rosters",false)+tile("Labor hours",fmtN(T.hrs),"ST + OT + DT",false)+tile("Equipment hours",fmtN(T.eqh),"From the rosters",false)+"</section>"+
+    (R.days.length>1||R.f.from!==R.f.to&&R.days.length?sec("By day",R.days.length+" day"+(R.days.length===1?"":"s")+(R.days.length<1+Math.round((new Date(R.f.to)-new Date(R.f.from))/864e5)?" with work":""))+'<div class="tablebox"><table class="static"><thead><tr><th>Day</th><th class="num">Locations completed</th><th class="num">Unit sheets</th>'+(P?'<th class="num">Unit value</th>':"")+'<th class="num">Crews</th><th class="num">People</th><th class="num">Labor hrs</th><th class="num">Equip hrs</th></tr></thead><tbody>'+
+      R.days.map(d=>"<tr><td>"+esc(roDay(d.date))+'</td><td class="mono num">'+d.locs+'</td><td class="mono num">'+d.sheets+"</td>"+(P?'<td class="mono num">'+mv(d.value)+(d.inc?" *":"")+"</td>":"")+'<td class="mono num">'+d.crews+'</td><td class="mono num">'+d.people+'</td><td class="mono num">'+fmtN(d.hrs)+'</td><td class="mono num">'+fmtN(d.eqh)+"</td></tr>").join("")+"</tbody></table></div>":"")+
+    sec("Locations completed",R.locs.length)+'<div class="tablebox"><table class="static"><thead><tr><th>Completed</th><th>Job</th><th>Location</th><th>Town</th><th>Marked by</th></tr></thead><tbody>'+
+      (R.locs.map(l=>"<tr><td>"+esc(fmtD(l.date))+"</td><td>"+esc(l.j.name)+'</td><td class="wrapc"><span class="mono sub">#'+esc(l.p.n)+"</span> "+esc(poleLabel(l.p))+"</td><td>"+esc(l.p.town||"")+"</td><td>"+esc(l.by)+"</td></tr>").join("")||'<tr><td colspan="5" class="sub">No locations completed in this range.</td></tr>')+"</tbody></table></div>"+
+    sec("Units",R.units.length+" unit types")+'<div class="tablebox"><table class="static"><thead><tr><th>Job</th><th>Work type</th><th>Unit</th><th class="num">Qty</th><th class="num">Sheets</th>'+(P?'<th class="num">Value</th>':"")+"</tr></thead><tbody>"+
+      (R.units.map(u=>"<tr><td>"+esc(u.job)+"</td><td>"+esc(u.workType)+'</td><td class="wrapc"><b>'+esc(u.item)+'</b></td><td class="mono num">'+fmtN(u.qty)+'</td><td class="mono num">'+u.sheets.size+"</td>"+(P?'<td class="mono num">'+(u.miss?'<span class="late">Not priced</span>':mv(u.ext))+"</td>":"")+"</tr>").join("")||'<tr><td colspan="6" class="sub">No unit sheets with a work date in this range.</td></tr>')+"</tbody></table></div>"+
+    (R.shRows.length?'<details style="margin-top:8px"><summary>Unit sheets ('+R.shRows.length+")</summary>"+'<div class="tablebox"><table class="static"><thead><tr><th>Sheet</th><th>Work date</th><th>Job</th><th>Location</th><th>Crew</th><th>Status</th><th>Units</th>'+(P?'<th class="num">Value</th>':"")+"</tr></thead><tbody>"+
+      R.shRows.map(r=>'<tr tabindex="0" data-sheet="'+esc(r.s.id)+'"><td class="mono"><b>'+esc(r.s.no||"")+"</b></td><td>"+esc(fmtD(r.date))+"</td><td>"+esc(r.j.name)+'</td><td class="wrapc">'+esc(r.loc)+"</td><td>"+esc(r.s.crew||"")+"</td><td>"+esc(ST_LABEL[r.s.status]||r.s.status||"")+'</td><td class="wrapc sub">'+esc(r.units)+"</td>"+(P?'<td class="mono num">'+(r.incomplete?'<span class="late">Not priced</span>':mv(r.total))+"</td>":"")+"</tr>").join("")+"</tbody></table></div></details>":"")+
+    sec("Crews worked",R.crews.length)+'<div class="tablebox"><table class="static"><thead><tr><th>Day</th><th>General Foreman</th><th>Crew</th><th>Area</th><th>Job</th><th class="num">People</th><th class="num">Labor hrs</th><th>Equipment</th><th class="num">Equip hrs</th></tr></thead><tbody>'+
+      (R.crews.map(c=>"<tr><td>"+esc(fmtD(c.date))+(c.weather?' <span class="chip c-sch">Weather</span>':"")+"</td><td>"+esc(c.gf)+"</td><td>Crew "+c.n+(c.lead?" — "+esc(c.lead):"")+"</td><td>"+esc(c.area)+"</td><td>"+esc(c.job||"—")+'</td><td class="mono num">'+c.people+'</td><td class="mono num">'+fmtN(c.hrs)+'</td><td class="wrapc sub">'+esc(c.equip||"—")+'</td><td class="mono num">'+fmtN(c.eqh)+"</td></tr>").join("")||'<tr><td colspan="9" class="sub">No crews on the rosters in this range.</td></tr>')+"</tbody></table></div>";}
+
+async function rpExport(R){if(!R)return;const P=R.priced&&!S.hidePrices;const n=v=>v==null||!isFinite(v)?"":Math.round(v*100)/100;
+  const stampRows=[["Daily Work Report",""],["Run by",R.by],["Run at",fmtT(R.at)],["Exported by",S.me.name],["Exported at",fmtT(new Date().toISOString())],["Dates",R.f.from===R.f.to?fmtD(R.f.from):fmtD(R.f.from)+" – "+fmtD(R.f.to)],
+    ["Job",R.f.job?((jobById(R.f.job)||{}).name||""):"All jobs"],["General Foreman",R.f.gf?((rpGfs().find(g=>g.key===R.f.gf)||{}).name||""):"All General Foremen"],["",""],
+    ["Locations completed",R.T.locs],["Unit sheets",R.T.sheets],["Units entered",R.T.unitQty]].concat(P?[["Unit value (USD)",n(R.T.value)]].concat(R.T.inc?[["Note","Some unit sheets can't be priced yet; they are left out of the value."]]:[]):[])
+    .concat([["Crews worked",R.T.crews],["People",R.T.people],["Labor hours",R.T.hrs],["Equipment hours",R.T.eqh],["",""],["Source","Linewise © 2026 LINEWISE L.L.C. · Licensed to P&G Power Co."]]);
+  const book=[{name:"Summary",rows:stampRows},
+    {name:"By Day",rows:[["Day","Locations completed","Unit sheets"].concat(P?["Unit value (USD)"]:[],["Crews","People","Labor hrs","Equipment hrs"])].concat(R.days.map(d=>[fmtD(d.date),d.locs,d.sheets].concat(P?[n(d.value)]:[],[d.crews,d.people,d.hrs,d.eqh])))},
+    {name:"Locations Completed",rows:[["Completed","Job","Loc #","Street","ES pole","Ticket","Town","Marked by"]].concat(R.locs.map(l=>[fmtD(l.date),l.j.name,l.p.n==null?"":l.p.n,l.p.street||"",l.p.esPole||"",l.p.ticket||"",l.p.town||"",l.by]))},
+    {name:"Units",rows:[["Job","Work type","Unit","Qty","Sheets"].concat(P?["Value (USD)"]:[])].concat(R.units.map(u=>[u.job,u.workType||"",u.item,u.qty,u.sheets.size].concat(P?[u.miss?"Not priced":n(u.ext)]:[])))},
+    {name:"Unit Sheets",rows:[["Sheet","Work date","Job","Location","Crew","Status","Units"].concat(P?["Value (USD)"]:[])].concat(R.shRows.map(r=>[r.s.no||"",fmtD(r.date),r.j.name,r.loc,r.s.crew||"",ST_LABEL[r.s.status]||r.s.status||"",r.units].concat(P?[r.incomplete?"Not priced":n(r.total)]:[])))},
+    {name:"Crews",rows:[["Day","General Foreman","Crew","Lead Lineman","Area","Job","Weather day","People","Names","Labor hrs","Equipment","Equipment hrs"]].concat(R.crews.map(c=>[fmtD(c.date),c.gf,"Crew "+c.n,c.lead,c.area,c.job,c.weather?"Yes":"",c.people,c.names,c.hrs,c.equip,c.eqh]))}];
+  const bytes=await xbBook(book);const tag=R.f.from===R.f.to?R.f.from:R.f.from+" to "+R.f.to;
+  download(new Blob([bytes],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}),"Daily Work Report "+tag+".xlsx");
+  await rpLog("Exported to Excel",R.f);}
