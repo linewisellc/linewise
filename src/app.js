@@ -367,16 +367,16 @@ function route(){
   if(S.view==="ubl"&&!canUbl())S.view="overview";
   if(S.view==="timesheets"&&!canPayroll())S.view="overview";
   const nav0=role()==="crew"?(["jobs","shutdowns","digsafe"].includes(S.view)?"jobs":S.view==="paysheets"?"paysheets":"sheets"):S.view==="preflight"?"jobs":S.view==="sheet"&&isTe(S.docs.get(S.docId))?"timesheets":{sheet:"overview",sheets:"overview",job:"overview",invoice:"invoices","addjob-new":"jobs",addjob:"jobs",jobedit:"jobs",shutdowns:"jobs",digsafe:"jobs",roster:"rosters"}[S.view]||S.view;
-  const nav=["timesheets","paysheets","ubl","rates"].includes(nav0)?"payroll":nav0;
+  const nav=["invoices","timesheets","paysheets","ubl","rates"].includes(nav0)?"payroll":nav0;
   if(S.view!=="jobedit")S.jobEdit=null;
   document.querySelectorAll("[data-nav]").forEach(a=>{if(a.dataset.nav===nav)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");});
   refresh();window.scrollTo(0,0);
 }
 window.addEventListener("hashchange",route);
 /* Payroll area: Payroll (T&E timesheets), Paysheets, UBL and Rates share one set of tabs; each tab keeps its own access rule */
-const payTabs=()=>[["timesheets","Payroll",canPayroll()],["paysheets","Paysheets",true],["ubl","UBL",canUbl()],["rates","Rates",canRates()]].filter(t=>t[2]);
-function payTabsBar(v){const t=payTabs();if(t.length<2)return;const ts=canPayroll()?sheets().filter(s=>isTe(s)&&s.status===ST.SUB).length:0;
-  main.insertAdjacentHTML("afterbegin",'<div class="subtabs" role="tablist" aria-label="Payroll" style="margin-bottom:16px">'+t.map(([h,l])=>'<button role="tab" type="button" data-pt="'+h+'" aria-selected="'+(h===v)+'">'+l+(h==="timesheets"&&ts?' <span style="font-size:12px;margin-left:6px;padding:0 6px;border-radius:3px;background:var(--info-bg);color:var(--navy);letter-spacing:0">'+ts+"</span>":"")+"</button>").join("")+"</div>");
+const payTabs=()=>[["timesheets","Payroll",canPayroll()],["paysheets","Paysheets",true],["invoices","Invoices",can.seeInvoices()],["ubl","UBL",canUbl()],["rates","Rates",canRates()]].filter(t=>t[2]);
+function payTabsBar(v){const t=payTabs();if(t.length<2)return;const rd=can.seeInvoices()?sheets().filter(isReady).length:0;const ts=canPayroll()?sheets().filter(s=>isTe(s)&&s.status===ST.SUB).length:0;
+  main.insertAdjacentHTML("afterbegin",'<div class="subtabs" role="tablist" aria-label="Payroll" style="margin-bottom:16px">'+t.map(([h,l])=>'<button role="tab" type="button" data-pt="'+h+'" aria-selected="'+(h===v)+'">'+l+(h==="invoices"&&rd?' <span style="font-size:12px;margin-left:6px;padding:0 6px;border-radius:3px;background:var(--info-bg);color:var(--navy);letter-spacing:0">'+rd+"</span>":"")+(h==="timesheets"&&ts?' <span style="font-size:12px;margin-left:6px;padding:0 6px;border-radius:3px;background:var(--info-bg);color:var(--navy);letter-spacing:0">'+ts+"</span>":"")+"</button>").join("")+"</div>");
   main.querySelectorAll("[data-pt]").forEach(b=>b.onclick=()=>{location.hash=b.dataset.pt;});}
 /* Jobs area: the job list, Shutdowns, Dig Safe and Add Job share one set of tabs under Jobs */
 function jobsSubtabs(v){const act=v==="addjob-new"?"addjob":v;const sd=jobs().filter(j=>!j.archived).reduce((a,j)=>a+(j.poles||[]).filter(sdOn).length,0),ds=dsAlertCount();
@@ -395,7 +395,7 @@ function refresh(){
   if(v==="sheet")renderSheet();else if(v==="invoice")renderInvoice();else if(v==="invoices")renderInvoices();
   else if(v==="job")renderJob();else if(v==="addjob")renderAddJob();else if(v==="addjob-new")renderAddJobForm();else if(v==="jobedit")renderJobEdit();else if(v==="rates")renderRates();else if(v==="ubl")renderUbl();else if(v==="sheets")renderSheets();else if(v==="timesheets")renderTimesheets();else if(v==="roster")renderRoster();else if(v==="rosters")renderRosters();else if(v==="reports")renderReports();else if(v==="jobs")renderJobsList();else if(v==="paysheets")renderPaysheets();else if(v==="shutdowns")renderShutdowns();else if(v==="digsafe")renderDigSafe();else if(v==="preflight")renderPreflight();else renderOverview();
   if(["jobs","shutdowns","digsafe","addjob","addjob-new"].includes(v))jobsSubtabs(v);
-  if(["timesheets","paysheets","ubl","rates"].includes(v))payTabsBar(v);
+  if(["invoices","timesheets","paysheets","ubl","rates"].includes(v))payTabsBar(v);
   {const pt=payTabs(),na=document.getElementById("nav-pay");if(na){na.setAttribute("href","#"+pt[0][0]);na.firstChild.textContent=pt.length===1?pt[0][1]:"Payroll";}}
 }
 
