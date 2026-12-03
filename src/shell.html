@@ -8,7 +8,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%277%27 fill=%27%2314286b%27/%3E%3Ctext x=%2716%27 y=%2723.5%27 font-family=%27Arial,sans-serif%27 font-size=%2721%27 font-weight=%27700%27 fill=%27%23fff%27 text-anchor=%27middle%27%3EL%3C/text%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&family=Barlow+Condensed:wght@700&display=swap">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <style>
 /*@@BASECSS@@*/
@@ -192,8 +192,10 @@ table.static thead th[colspan]{text-transform:none;letter-spacing:.01em;font-siz
 
 <section id="login">
   <form class="login-card" id="loginForm" autocomplete="on" method="post" action="javascript:void(0)" onsubmit="return false">
-    <img class="login-logo" src="pg-logo.jpg" alt="P&amp;G Power Co.">
-    <p class="login-title"><span class="lw-mark" aria-hidden="true">L</span>Linewise</p>
+    <div class="lw-lockup" role="img" aria-label="Linewise — The Field Workbook">
+      <svg class="lw-logo" viewBox="0 0 100 100" aria-hidden="true"><rect x="34" y="6" width="13" height="88" fill="#13294B"/><rect x="14" y="20" width="52" height="9" fill="#13294B"/><path d="M47 29 L60 29 L47 42 Z" fill="#13294B"/><rect x="18" y="10" width="7" height="10" rx="1" fill="#C8102E"/><rect x="55" y="10" width="7" height="10" rx="1" fill="#C8102E"/><rect x="34" y="81" width="54" height="13" fill="#13294B"/></svg>
+      <div class="lw-word"><span class="lw-name">LINE<span>WISE</span></span><span class="lw-tag"><i></i>THE FIELD WORKBOOK</span></div>
+    </div>
     <p class="login-sub">Sign in to continue</p>
     <label for="u">Username</label>
     <input id="u" name="username" autocomplete="username" autocapitalize="off" spellcheck="false" required>
