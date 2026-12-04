@@ -111,6 +111,18 @@ const genPw=()=>[0,1,2,3].map(()=>[...rand(5)].map(b=>PW_ALPHA[b%PW_ALPHA.length
 /* ---------- roles & permissions ---------- */
 const role=()=>S.me?S.me.role:"viewer";
 const isAdmin=()=>role()==="admin";
+/* ---------- Developer: Jordan's login. He can switch the screens to see Linewise exactly as another person does; nothing saves while switched ---------- */
+const realMe=()=>S.realMe||S.me;
+const isDev=()=>{const m=realMe();return!!m&&m.role==="admin"&&(m.dev||m.username==="jsmith");};
+function viewAs(k){if(!isDev())return;if(!k||k===(S.realKey||S.myKey)){if(S.realMe){S.me=S.realMe;S.myKey=S.realKey;}S.realMe=null;S.realKey=null;S.viewAs=null;}
+  else{const p=S.index.profiles&&S.index.profiles[k];if(!p)return;if(!S.realMe){S.realMe=S.me;S.realKey=S.myKey;}S.me=Object.assign({key:k},p);S.myKey=k;S.viewAs=k;}
+  RP=null;S.jlf=null;S.rp=null;S.f.status=role()==="crew"?"":S.f.status;showWho();applyRO();location.hash="overview";refresh();}
+function showWho(){document.getElementById("meName").textContent=realMe().name;document.getElementById("meRole").textContent=isDev()?"Developer":(ROLES[S.me.role]||S.me.role);
+  const host=document.getElementById("viewAsBox");if(!host)return;if(!isDev()){host.innerHTML="";return;}
+  const P=(S.index&&S.index.profiles)||{};const order=["admin","approver","gf","crew","viewer"];const me=S.realKey||S.myKey;
+  const ks=Object.keys(P).filter(k=>k!==me).sort((a,b)=>order.indexOf(P[a].role)-order.indexOf(P[b].role)||String(P[a].name).localeCompare(P[b].name));
+  host.innerHTML='<select id="viewAsSel" aria-label="View Linewise as" title="See Linewise as another person (view only)"><option value="">View as: me (Developer)</option>'+order.filter(r=>ks.some(k=>P[k].role===r)).map(r=>'<optgroup label="'+esc(ROLES[r]||r)+'">'+ks.filter(k=>P[k].role===r).map(k=>'<option value="'+esc(k)+'"'+(k===S.viewAs?" selected":"")+">"+esc(P[k].name)+(["gf","crew"].includes(r)&&progList().length>1?" · "+esc(progById(P[k].program||"eversource").name):"")+"</option>").join("")+"</optgroup>").join("")+"</select>";
+  document.getElementById("viewAsSel").onchange=e=>viewAs(e.target.value);}
 const isBill=()=>isAdmin()||role()==="approver";
 const RATE_USERS=["jsmith","skarlowsky"];
 const canRates=()=>!!(S.me&&RATE_USERS.includes(S.me.username));
@@ -132,6 +144,7 @@ const can={
 function applyRO(){S.canWrite=!!S.me&&role()!=="viewer";document.body.classList.toggle("ro",!S.canWrite);document.body.classList.toggle("notadmin",!isAdmin());
   document.body.classList.toggle("nobill",!isBill());document.body.classList.toggle("crewonly",role()==="crew");{const hb=document.getElementById("btn-price");if(hb)hb.hidden=role()==="crew";}{const bx=document.getElementById("btn-export");if(bx)bx.hidden=!isDataOwner();}renderBanner();}
 function renderBanner(){const b=document.getElementById("bannerWrap");if(!b)return;
+  if(S.viewAs){b.innerHTML='<div class="banner" style="display:flex;justify-content:space-between;align-items:center;gap:12px;background:#FFF4E5;border-color:#E8A33D"><span>Viewing Linewise as <b>'+esc(S.me.name)+"</b> ("+esc(ROLES[S.me.role]||S.me.role)+(["gf","crew"].includes(S.me.role)?" · "+esc(progById(S.me.program||"eversource").name):"")+'). <b>View only</b>: nothing can be saved while switched.</span><button class="btn sm" type="button" id="viewAsBack">Back to my view</button></div>';document.getElementById("viewAsBack").onclick=()=>viewAs("");return;}
   if(!S.index||hasToken()){b.innerHTML="";return;}
   b.innerHTML='<div class="banner">'+(isAdmin()?'Saving is not connected yet. Open <b>Settings</b> and paste the GitHub key (the same one the AP Invoice Tracker uses) so changes are saved for everyone.':'View only for now: saving still needs to be connected by an admin.')+"</div>";}
 
@@ -155,7 +168,7 @@ async function ghGet(p,tok){
   if(!content){const br=await netFetch("https://api.github.com/repos/"+R().owner+"/"+R().repo+"/git/blobs/"+meta.sha,{headers:ghHdr(tok)},"read "+p);if(!br.ok)throw new Error(ghMsg(br.status,"read"));content=(await br.json()).content;}
   return{sha:meta.sha,text:td.decode(unb64(content))};}
 async function ghList(p){const r=await netFetch(api(p)+"?ref="+R().branch+"&t="+Date.now(),{headers:ghHdr(),cache:"no-store"},"list "+p);if(r.status===404)return[];if(!r.ok)throw new Error(ghMsg(r.status,"read"));return r.json();}
-async function ghPut(p,text,sha,message,tok){
+async function ghPut(p,text,sha,message,tok){if(S.viewAs)throw new Error("View only while you\u2019re viewing as "+S.me.name+". Switch back to your own view to save.");
   const body={message,content:b64(te.encode(text)),branch:R().branch};if(sha)body.sha=sha;
   const r=await netFetch(api(p),{method:"PUT",headers:ghHdr(tok),body:JSON.stringify(body)},"save "+p);
   if(r.status===409||r.status===422){const e=new Error("conflict");e.conflict=true;throw e;}
@@ -185,7 +198,8 @@ async function loadDocs(){
   }));
   S.docs=next;}
 async function loadAll(){await loadIndex();await loadDocs();S.loaded=true;
-  const prof=S.index.profiles&&S.index.profiles[S.myKey];if(prof)S.me=Object.assign({key:S.myKey},prof);}
+  const prof=S.index.profiles&&S.index.profiles[S.myKey];if(prof)S.me=Object.assign({key:S.myKey},prof);
+  if(S.realKey){const rp=S.index.profiles&&S.index.profiles[S.realKey];if(rp)S.realMe=Object.assign({key:S.realKey},rp);}}
 async function templateBuf(){
   if(S.tmplBuf)return S.tmplBuf;
   const tm=S.index.template;if(!tm||!tm.file)throw new Error("No invoice template has been loaded yet (Rates tab).");
@@ -195,6 +209,7 @@ async function templateBuf(){
 /* ---------- save ---------- */
 function canSave(){
   if(!hasToken()){toast(isAdmin()?"Saving isn't connected yet. Paste the GitHub key in Settings.":"Saving isn't connected yet. An admin needs to add the GitHub key in Settings.",7000);if(isAdmin())openSettings();return false;}
+  if(S.viewAs){toast("View only while you\u2019re viewing as "+S.me.name+". Switch back to your own view to save.",6000);return false;}
   if(!S.canWrite){toast("Your login is view-only.");return false;}return true;}
 function stamp(d,hist){d.updatedAt=new Date().toISOString();d.updatedBy=S.me.name;
   if(hist){(d.history=d.history||[]).push({t:d.updatedAt,by:S.me.name,text:String(hist).slice(0,2000)});if(d.history.length>400)d.history=d.history.slice(-400);}}
@@ -249,7 +264,7 @@ async function login(u,p){
 }
 function enterApp(){
   document.getElementById("login").hidden=true;document.getElementById("app").hidden=false;
-  document.getElementById("meName").textContent=S.me.name;document.getElementById("meRole").textContent=ROLES[S.me.role]||S.me.role;
+  showWho();
   if(role()==="crew")S.f.status="";
   applyRO();route();
   clearInterval(S.poll);S.poll=setInterval(async()=>{if(document.hidden||S.busy||overlay.innerHTML||S.view==="jobedit"||S.view==="addjob-new")return;try{await loadAll();applyRO();refresh();}catch(e){}},90000);
@@ -329,7 +344,7 @@ function openLogins(){
     const profs=S.index.profiles||{};const keys=Object.keys(S.config.users||{});
     const rows=keys.map(k=>{const p=profs[k]||{username:"(unknown)",name:"(no profile)",role:"viewer"};const me=k===S.myKey;
       return'<div class="u" data-k="'+k+'"><div><b>'+esc(p.name)+'</b> <span class="sub">'+esc(p.username)+(p.crew?" · Crew "+esc(p.crew):"")+(me?" · you":"")+'</span></div><div class="acts">'+
-        (me?'<span class="role">'+esc(ROLES[p.role]||p.role)+"</span>":'<select data-role aria-label="Role for '+esc(p.name)+'">'+Object.keys(ROLES).map(r=>'<option value="'+r+'"'+(r===p.role?" selected":"")+">"+ROLES[r]+"</option>").join("")+'</select>'+(progList().length>1&&["gf","crew"].includes(p.role)?'<select data-prog aria-label="Program for '+esc(p.name)+'">'+progList().map(g=>'<option value="'+esc(g.id)+'"'+(g.id===(p.program||"eversource")?" selected":"")+">"+esc(g.name)+"</option>").join("")+"</select>":"")+'<button class="btn sm" type="button" data-reset>Reset password</button><button class="btn sm danger" type="button" data-rm>Remove</button>')+"</div></div>";}).join("");
+        (me?'<span class="role">'+esc(isDev()&&k===(S.realKey||S.myKey)?"Developer":(ROLES[p.role]||p.role))+"</span>":'<select data-role aria-label="Role for '+esc(p.name)+'">'+Object.keys(ROLES).map(r=>'<option value="'+r+'"'+(r===p.role?" selected":"")+">"+ROLES[r]+"</option>").join("")+'</select>'+(progList().length>1&&["gf","crew"].includes(p.role)?'<select data-prog aria-label="Program for '+esc(p.name)+'">'+progList().map(g=>'<option value="'+esc(g.id)+'"'+(g.id===(p.program||"eversource")?" selected":"")+">"+esc(g.name)+"</option>").join("")+"</select>":"")+'<button class="btn sm" type="button" data-reset>Reset password</button><button class="btn sm danger" type="button" data-rm>Remove</button>')+"</div></div>";}).join("");
     return'<div class="sec-h" style="margin:0">Current logins</div><div class="ulist">'+rows+'</div>'+
       '<div class="sec-h" style="margin:4px 0 0">Add a login</div><fieldset style="grid-template-columns:1fr 1fr">'+
       '<label class="f" for="nu-name">Full name<input id="nu-name" autocomplete="off"></label>'+
