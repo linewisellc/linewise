@@ -9,7 +9,7 @@ function eqType(e){const s=(String(e.desc||"")+" "+(e.items||[]).join(" ")).toLo
   if(/pick ?up|pickup|chevy|silverado|1500|2500|3500|f-?150|f-?250|f-?350|ram\b/.test(s))return"Pickups";return"Other equipment";}
 const EQ_TYPES=["Bucket trucks","Digger derricks","Pickups","Trailers","Other equipment"];
 /* GFs expected to send a roster: anyone assigned to an active job */
-function hudExpected(){const p=(S.index&&S.index.profiles)||{};const ks=new Set();allJobs().filter(j=>!j.archived&&!j.test).forEach(j=>(j.gfKeys||[]).forEach(k=>{if(p[k]&&p[k].role==="crew")ks.add(k);}));
+function hudExpected(){const p=(S.index&&S.index.profiles)||{};const ks=new Set();jobs().filter(j=>!j.archived&&!j.test).forEach(j=>(j.gfKeys||[]).forEach(k=>{if(p[k]&&p[k].role==="crew")ks.add(k);}));
   return[...ks].map(k=>({key:k,name:p[k].name})).sort((a,b)=>a.name.localeCompare(b.name));}
 /* is a missing roster on this date worth flagging? weekdays of the current week only, and today only from 9 AM */
 function hudDue(date){const today=todayStr();if(date>today)return false;const dow=new Date(date+"T12:00:00").getDay();if(dow===0||dow===6)return false;

@@ -38,7 +38,7 @@ function exportWorkbookSheets(){
   sh.forEach(d=>{let amt="";try{const p=priceSheet(d);if(p&&p.total!=null)amt=Math.round(p.total*100)/100;}catch(e){}
     let loc="";try{loc=sheetPoleText(d);}catch(e){}let sum="";try{sum=unitsText(d);}catch(e){}
     S1.push([d.no||d._id,d.kind==="te"?"T&E":"Unit sheet",jn(d.jobId),loc,d.workDate||"",d.crew||"",exStatus(d.status),sum,amt,d.invoiceNo||d.invNo||"",d.createdAt||"",d.createdBy||"",d.updatedAt||"",d.updatedBy||""]);
-    (d.lines||[]).forEach(l=>{let u={};try{u=unitInfo(l.key)||{};}catch(e){}S2.push([d.no||d._id,jn(d.jobId),loc,l.key||"",u.item||"",Number(l.qty)||0,l.note||""]);});});
+    (d.lines||[]).forEach(l=>{let u={};try{u=unitInfo(l.key,sheetProg(d))||{};}catch(e){}S2.push([d.no||d._id,jn(d.jobId),loc,l.key||"",u.item||"",Number(l.qty)||0,l.note||""]);});});
   T.push({name:"Unit Sheets",rows:S1});T.push({name:"Sheet Units",rows:S2});
   const TE=[["Sheet #","Job","Work date","Name","Role / class","Hours","Equipment"]];
   sh.filter(d=>d.kind==="te").forEach(d=>{(d.labor||[]).forEach(w=>TE.push([d.no||d._id,jn(d.jobId),d.workDate||"",w.name||"",w.role||w.cls||w.code||"",Number(w.hours!=null?w.hours:(Number(w.st||0)+Number(w.ot||0)+Number(w.dt||0)))||0,""]));

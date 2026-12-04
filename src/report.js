@@ -1,7 +1,7 @@
 /* ---------- Daily Work Report (Admin + Construction Manager): locations completed, units, crews — by day, job or General Foreman; Excel export; every run is logged ---------- */
 const canReports=()=>["admin","gf"].includes(role());
 const rpProf=()=>(S.index&&S.index.profiles)||{};
-const rpGfs=()=>{const p=rpProf();const keys=new Set(Object.keys(p).filter(k=>p[k].role==="crew"));rosters().forEach(r=>{if(r.gfKey)keys.add(r.gfKey);});
+const rpGfs=()=>{const p=rpProf();const keys=new Set(Object.keys(p).filter(k=>p[k].role==="crew"&&(!myProg()||profProg(k)===myProg())));rosters().forEach(r=>{if(r.gfKey)keys.add(r.gfKey);});
   return[...keys].map(k=>({key:k,name:(p[k]&&p[k].name)||roGfName(k)})).sort((a,b)=>a.name.localeCompare(b.name));};
 const rpAddDays=(d,n)=>{const x=new Date(d+"T12:00:00");x.setDate(x.getDate()+n);return x.getFullYear()+"-"+String(x.getMonth()+1).padStart(2,"0")+"-"+String(x.getDate()).padStart(2,"0");};
 const rpWeekStart=d=>{const x=new Date(d+"T12:00:00");return rpAddDays(d,-((x.getDay()+6)%7));};
@@ -10,19 +10,19 @@ const rpSpan=f=>1+Math.round((new Date(f.to+"T12:00:00")-new Date(f.from+"T12:00
 const rpDay8=s=>String(s||"").slice(0,10);
 const rpLocalDay=iso=>{const x=new Date(iso);return isNaN(x)?rpDay8(iso):x.getFullYear()+"-"+String(x.getMonth()+1).padStart(2,"0")+"-"+String(x.getDate()).padStart(2,"0");};
 function rpFilterText(f){const j=f.job?jobById(f.job):null;const g=f.gf?rpGfs().find(x=>x.key===f.gf):null;
-  return(f.from===f.to?fmtD(f.from):fmtD(f.from)+" – "+fmtD(f.to))+" · Job: "+(j?j.name:"All")+" · General Foreman: "+(g?g.name:"All");}
+  return(f.from===f.to?fmtD(f.from):fmtD(f.from)+" – "+fmtD(f.to))+(f.prog?" · Program: "+progById(f.prog).name:"")+" · Job: "+(j?j.name:"All")+" · General Foreman: "+(g?g.name:"All");}
 
 /* who a unit sheet belongs to: the General Foreman who entered it, else the job's assigned GFs */
 function rpSheetGf(s,gf){const p=rpProf()[s.createdByKey];if(p&&p.role==="crew")return s.createdByKey===gf;const j=jobById(s.jobId);return!!(j&&(j.gfKeys||[]).includes(gf));}
 
 function rpBuild(f){const inR=d=>!!d&&d>=f.from&&d<=f.to;const priced=can.seePrice();
-  const js=jobs().filter(j=>!j.test&&(!f.job||j.id===f.job));const jIds=new Set(js.map(j=>j.id));
+  const js=jobs().filter(j=>!j.test&&(!f.prog||progOf(j)===f.prog)&&(!f.job||j.id===f.job));const jIds=new Set(js.map(j=>j.id));
   /* unit sheets by work date (any stage) */
   const sh=sheets().filter(s=>!isTe(s)&&jIds.has(s.jobId)&&inR(rpDay8(s.workDate))&&(!f.gf||rpSheetGf(s,f.gf))).sort((a,b)=>rpDay8(a.workDate).localeCompare(rpDay8(b.workDate))||String(a.no).localeCompare(String(b.no)));
   const shRows=sh.map(s=>{const pr=priced?priceSheet(s):null;const j=jobById(s.jobId);
     return{s,j,date:rpDay8(s.workDate),loc:sheetPoleText(s),units:unitsText(s),pr,total:pr?pr.total:null,incomplete:!!(pr&&pr.total==null&&(s.lines||[]).length)};});
   /* units summed per job + unit */
-  const um=new Map();shRows.forEach(r=>{const pl=r.pr?r.pr.lines:(r.s.lines||[]).map(l=>{const u=unitInfo(l.key);return{key:l.key,workType:u.workType,item:u.item,qty:Number(l.qty),rate:null,ext:null};});
+  const um=new Map();shRows.forEach(r=>{const pl=r.pr?r.pr.lines:(r.s.lines||[]).map(l=>{const u=unitInfo(l.key,sheetProg(r.s));return{key:l.key,workType:u.workType,item:u.item,qty:Number(l.qty),rate:null,ext:null};});
     pl.forEach(l=>{const k=r.j.id+"|"+l.key;const e=um.get(k)||{job:r.j.name,workType:l.workType,item:l.item,qty:0,ext:0,miss:false,sheets:new Set()};e.qty+=Number(l.qty)||0;if(l.ext==null)e.miss=true;else e.ext+=l.ext;e.sheets.add(r.s.id);um.set(k,e);});});
   const units=[...um.values()].sort((a,b)=>a.job.localeCompare(b.job)||String(a.workType).localeCompare(String(b.workType))||String(a.item).localeCompare(String(b.item)));
   /* locations completed (completed date in range) */
@@ -42,7 +42,7 @@ function rpBuild(f){const inR=d=>!!d&&d>=f.from&&d<=f.to;const priced=can.seePri
     locs.push({date:d,j:jobById(s.jobId),p:{n:"",street:s.poleText||"Location not on the list",esPole:"",town:"",ticket:""},by:"Sheet "+(s.no||"")+(s.crew?" · "+s.crew:"")+" (not on the location list)"});});
   locs.sort((a,b)=>a.date.localeCompare(b.date)||a.j.name.localeCompare(b.j.name)||(a.p.n||0)-(b.p.n||0));
   /* crews from the rosters */
-  const crews=[];rosters().filter(r=>inR(r.date)&&(!f.gf||r.gfKey===f.gf)).forEach(r=>{roNorm(r);(r.crews||[]).forEach((c,ci)=>{if(f.job&&c.jobId!==f.job)return;if(!f.job&&c.jobId){const cj=jobById(c.jobId);if(cj&&cj.test)return;}
+  const crews=[];rosters().filter(r=>inR(r.date)&&(!f.gf||r.gfKey===f.gf)&&(!f.prog||profProg(r.gfKey)===f.prog)).forEach(r=>{roNorm(r);(r.crews||[]).forEach((c,ci)=>{if(f.job&&c.jobId!==f.job)return;if(!f.job&&c.jobId){const cj=jobById(c.jobId);if(cj&&cj.test)return;}
     const ppl=(c.lead?[c.lead]:[]).concat(c.workers||[]).filter(w=>w&&w.name);const hrs=ppl.reduce((a,w)=>a+roNum(w.st)+roNum(w.ot)+roNum(w.dt),0);const eqh=(c.equip||[]).reduce((a,e)=>a+roNum(e.h),0);
     crews.push({date:r.date,gf:r.gfName,gfKey:r.gfKey,n:ci+1,lead:c.lead?c.lead.name:"",area:c.area||"",job:c.jobId?((jobById(c.jobId)||{}).name||""):"",people:ppl.length,names:ppl.map(w=>w.name).join(", "),hrs,equip:(c.equip||[]).map(roVehTxt).join(", "),eqh,weather:!!r.weather});});});
   crews.sort((a,b)=>a.date.localeCompare(b.date)||a.gf.localeCompare(b.gf)||a.n-b.n);
@@ -55,13 +55,14 @@ function rpBuild(f){const inR=d=>!!d&&d>=f.from&&d<=f.to;const priced=can.seePri
   return{f,priced,shRows,units,locs,crews,days,T};}
 
 function renderReports(){
-  if(!S.rp)S.rp={f:{from:todayStr(),to:todayStr(),job:"",gf:""},run:null};const st=S.rp,f=st.f;
+  if(!S.rp)S.rp={f:{from:todayStr(),to:todayStr(),job:"",gf:"",prog:""},run:null};const showProg=!myProg()&&progList().length>1;const st=S.rp,f=st.f;
   const js=jobs().filter(j=>!j.test).sort((a,b)=>(a.archived===b.archived?0:a.archived?1:-1)||a.name.localeCompare(b.name));const gfs=rpGfs();
   const log=((S.index&&S.index.reportLog)||[]).slice().reverse();
   const stale=st.run&&JSON.stringify(st.run.f)!==JSON.stringify(f);
   main.innerHTML='<section class="jobhead"><div><h1>Daily Work Report</h1><div class="meta"><span>Locations completed, units and crews worked — by day, job or General Foreman</span></div></div><div class="acts"><button class="btn" type="button" id="rp-x"'+(st.run&&!stale?"":" disabled")+'>Export to Excel</button></div></section>'+
     '<div class="filters" style="flex-wrap:wrap;gap:8px;align-items:flex-end">'+
       '<label class="f" style="margin:0">From<input type="date" id="rp-from" value="'+esc(f.from)+'"></label><label class="f" style="margin:0">To<input type="date" id="rp-to" value="'+esc(f.to)+'"></label>'+
+      (showProg?'<label class="f" style="margin:0;min-width:160px">Program<select id="rp-prog"><option value="">All programs</option>'+progList().map(p=>'<option value="'+esc(p.id)+'"'+(p.id===f.prog?" selected":"")+">"+esc(p.name)+"</option>").join("")+"</select></label>":"")+
       '<label class="f" style="margin:0;min-width:200px">Job<select id="rp-job"><option value="">All jobs</option>'+js.map(j=>'<option value="'+esc(j.id)+'"'+(j.id===f.job?" selected":"")+">"+esc(j.name)+(j.archived?" (closed)":"")+"</option>").join("")+"</select></label>"+
       '<label class="f" style="margin:0;min-width:200px">General Foreman<select id="rp-gf"><option value="">All General Foremen</option>'+gfs.map(g=>'<option value="'+esc(g.key)+'"'+(g.key===f.gf?" selected":"")+">"+esc(g.name)+"</option>").join("")+"</select></label>"+
       '<span style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn sm" type="button" data-q="today">Today</button><button class="btn sm" type="button" data-q="yest">Yesterday</button><button class="btn sm" type="button" data-q="week">This week</button><button class="btn sm" type="button" data-q="lweek">Last week</button></span>'+
@@ -70,8 +71,8 @@ function renderReports(){
     '<h2 class="sec" style="margin-top:22px">Report history</h2><div class="tablebox"><table class="static"><thead><tr><th>Run</th><th>By</th><th>Action</th><th>Filters</th></tr></thead><tbody>'+
       (log.slice(0,50).map(e=>"<tr><td>"+esc(fmtT(e.at))+"</td><td>"+esc(e.by)+"</td><td>"+esc(e.action)+'</td><td class="wrapc sub">'+esc(e.filters)+"</td></tr>").join("")||'<tr><td colspan="4" class="sub">No reports run yet.</td></tr>')+"</tbody></table></div>";
   const g=id=>document.getElementById(id);
-  const sync=()=>{f.from=g("rp-from").value||todayStr();f.to=g("rp-to").value||f.from;if(f.to<f.from){const t=f.from;f.from=f.to;f.to=t;}f.job=g("rp-job").value;f.gf=g("rp-gf").value;};
-  ["rp-from","rp-to","rp-job","rp-gf"].forEach(id=>g(id).onchange=()=>{sync();renderReports();});
+  const sync=()=>{f.from=g("rp-from").value||todayStr();f.to=g("rp-to").value||f.from;if(f.to<f.from){const t=f.from;f.from=f.to;f.to=t;}f.job=g("rp-job").value;f.gf=g("rp-gf").value;f.prog=g("rp-prog")?g("rp-prog").value:"";};
+  ["rp-from","rp-to","rp-job","rp-gf","rp-prog"].filter(id=>g(id)).forEach(id=>g(id).onchange=()=>{sync();renderReports();});
   main.querySelectorAll("[data-q]").forEach(b=>b.onclick=()=>{const t=todayStr();const q=b.dataset.q;
     if(q==="today"){f.from=f.to=t;}else if(q==="yest"){f.from=f.to=rpAddDays(t,-1);}else if(q==="week"){f.from=rpWeekStart(t);f.to=t;}else{f.from=rpAddDays(rpWeekStart(t),-7);f.to=rpAddDays(f.from,6);}renderReports();});
   g("rp-run").onclick=async e=>{sync();if(rpAddDays(f.from,366)<=f.to){toast("Pick a range of one year or less.");return;}

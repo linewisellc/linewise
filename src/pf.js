@@ -17,7 +17,7 @@ function dsStatus(j,p){const d=p.digsafe;const done=workSt(j,p).k==="done";
 const dsChip=(j,p)=>{const s=dsStatus(j,p);return'<span class="chip '+s.chip+'">'+esc(s.lab)+"</span>"+(s.sub?'<div class="sub">'+esc(s.sub)+"</div>":"");};
 /* planned units priced at the location's pricing area */
 function pfEstimate(j,p){const u=p.pf&&p.pf.units||{};const ks=Object.keys(u).filter(k=>Number(u[k])>0);if(!ks.length)return{total:0,missing:[]};
-  const ar=poleArea(j,p);let t=0;const miss=[];ks.forEach(k=>{const r=(unitInfo(k).rates||{})[ar];if(typeof r!=="number")miss.push(unitInfo(k).item||k);else t+=r*Number(u[k]);});return{total:cents(t),missing:miss};}
+  const ar=poleArea(j,p);let t=0;const miss=[];const pid=progOf(j);ks.forEach(k=>{const r=(unitInfo(k,pid).rates||{})[ar];if(typeof r!=="number")miss.push(unitInfo(k,pid).item||k);else t+=r*Number(u[k]);});return{total:cents(t),missing:miss};}
 /* planned vs what the unit sheets actually carry */
 function pfDiff(p,sh){const plan=p.pf&&p.pf.units||{};if(!Object.keys(plan).length||!sh.length)return null;const act={};sh.forEach(s=>(s.lines||[]).forEach(l=>{act[l.key]=(act[l.key]||0)+Number(l.qty||0);}));
   const keys=[...new Set(Object.keys(plan).concat(Object.keys(act)))];const out=[];keys.forEach(k=>{const a=act[k]||0,b=Number(plan[k]||0);if(Math.abs(a-b)>1e-9)out.push({key:k,plan:b,act:a});});return out;}

@@ -48,19 +48,36 @@ const money=v=>S.hidePrices?"$ •••":v==null||!isFinite(v)?"—":Number(v).
 function newId(p){return p+Date.now().toString(36)+Math.random().toString(36).slice(2,7);}
 let toastT;function toast(msg,ms){let t=document.getElementById("toast");if(!t){t=document.createElement("div");t.id="toast";t.className="toast";t.setAttribute("role","status");document.body.appendChild(t);}t.textContent=msg;t.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>t.hidden=true,ms||3500);}
 const allJobs=()=>(S.index&&S.index.jobs)||[];
-/* General Foremen only see the jobs assigned to them */
+/* ---------- customer programs: each customer P&G works for (Eversource, NIPSCO, …) has its own jobs, unit list and prices,
+   Construction Managers and General Foremen. Eversource is the original program and keeps the original rates (ix.rates);
+   anything without a program belongs to Eversource, so older jobs and logins need no change. ---------- */
+const PROG0={id:"eversource",name:"Eversource"};
+const progList=()=>[PROG0].concat((S.index&&S.index.programs)||[]);
+const progById=id=>progList().find(p=>p.id===id)||PROG0;
+const progOf=j=>(j&&j.program)||"eversource";
+const profProg=k=>{const p=S.index&&S.index.profiles&&S.index.profiles[k];return(p&&p.program)||"eversource";};
+/* a Construction Manager or General Foreman works in one program; admins, billers and approvers see every program */
+const myProg=()=>S.me&&["gf","crew"].includes(role())?profProg(S.myKey):null;
+const inMyProg=j=>!!j&&(!myProg()||progOf(j)===myProg());
+/* General Foremen only see the jobs assigned to them; Construction Managers see their program's jobs */
 const jobAssigned=j=>!!j&&(j.gfKeys||[]).includes(S.myKey);
-const jobs=()=>S.me&&role()==="crew"?allJobs().filter(jobAssigned):allJobs();
+const jobs=()=>!S.me?allJobs():role()==="crew"?allJobs().filter(jobAssigned):role()==="gf"?allJobs().filter(inMyProg):allJobs();
 const jobById=id=>allJobs().find(j=>j.id===id)||null;
-const gfLogins=()=>{const p=(S.index&&S.index.profiles)||{};return Object.keys(p).filter(k=>p[k].role==="crew").map(k=>({key:k,name:p[k].name})).sort((a,b)=>a.name.localeCompare(b.name));};
+const gfLogins=()=>{const p=(S.index&&S.index.profiles)||{};return Object.keys(p).filter(k=>p[k].role==="crew"&&(!myProg()||(p[k].program||"eversource")===myProg())).map(k=>({key:k,name:p[k].name})).sort((a,b)=>a.name.localeCompare(b.name));};
 const gfAssignedNames=j=>(j.gfKeys||[]).map(k=>{const p=S.index.profiles&&S.index.profiles[k];return p?p.name:null;}).filter(Boolean);
 const poleById=(j,pid)=>j&&(j.poles||[]).find(p=>p.id===pid)||null;
 const poleLabel=p=>p?(p.street+" · "+p.esPole+(p.ticket?" · "+p.ticket:"")):"";
-const rates=()=>(S.index&&S.index.rates)||null;
-const unitMap=()=>{const m=new Map();(rates()?rates().units:[]).forEach(u=>m.set(u.key,u));return m;};
-function unitInfo(key){if(key===CK)return{key,workType:"Pole Set",item:"C&K",rates:{},noRate:true};return unitMap().get(key)||{key,workType:"",item:key,rates:{},unknown:true};}
+/* unit list and prices for a program. With no program given: the program of the job or sheet on screen, else the user's own, else Eversource */
+let RP=null;
+const ratesFor=pid=>!pid||pid==="eversource"?((S.index&&S.index.rates)||null):(progById(pid).rates||null);
+const rates=pid=>ratesFor(pid||RP||myProg()||"eversource");
+const UMC=new WeakMap();
+const unitMap=pid=>{const r=rates(pid);if(!r)return new Map();let m=UMC.get(r);if(!m){m=new Map();(r.units||[]).forEach(u=>m.set(u.key,u));UMC.set(r,m);}return m;};
+function unitInfo(key,pid){if(key===CK)return{key,workType:"Pole Set",item:"C&K",rates:{},noRate:true};return unitMap(pid).get(key)||{key,workType:"",item:key,rates:{},unknown:true};}
+const sheetProg=d=>progOf(d&&jobById(d.jobId));
 const poleArea=(j,p)=>(p&&p.area)||(j&&j.area)||"";
-const sheets=()=>[...S.docs.entries()].filter(([,d])=>d.type==="sheet").map(([id,d])=>Object.assign({id},d));
+const allSheets=()=>[...S.docs.entries()].filter(([,d])=>d.type==="sheet").map(([id,d])=>Object.assign({id},d));
+const sheets=()=>{const a=allSheets();if(!S.me||role()!=="gf")return a;return a.filter(d=>{const j=jobById(d.jobId);return!j||inMyProg(j);});};
 const invoices=()=>[...S.docs.entries()].filter(([,d])=>d.type==="invoice").map(([id,d])=>Object.assign({id},d));
 const stChip=d=>'<span class="chip '+(ST_CHIP[d.status]||"c-stage")+'">'+esc(ST_LABEL[d.status]||d.status)+"</span>"+(d.hold&&d.hold.on?' <span class="chip c-bad">On hold</span>':"");
 const dateCell=d=>d.workDate?fmtD(d.workDate):(d.kind==="te"?'<span class="chip c-req">No date</span>':'<span class="sub">No date</span>');
@@ -306,13 +323,14 @@ function openLogins(){
     const profs=S.index.profiles||{};const keys=Object.keys(S.config.users||{});
     const rows=keys.map(k=>{const p=profs[k]||{username:"(unknown)",name:"(no profile)",role:"viewer"};const me=k===S.myKey;
       return'<div class="u" data-k="'+k+'"><div><b>'+esc(p.name)+'</b> <span class="sub">'+esc(p.username)+(p.crew?" · Crew "+esc(p.crew):"")+(me?" · you":"")+'</span></div><div class="acts">'+
-        (me?'<span class="role">'+esc(ROLES[p.role]||p.role)+"</span>":'<select data-role aria-label="Role for '+esc(p.name)+'">'+Object.keys(ROLES).map(r=>'<option value="'+r+'"'+(r===p.role?" selected":"")+">"+ROLES[r]+"</option>").join("")+'</select><button class="btn sm" type="button" data-reset>Reset password</button><button class="btn sm danger" type="button" data-rm>Remove</button>')+"</div></div>";}).join("");
+        (me?'<span class="role">'+esc(ROLES[p.role]||p.role)+"</span>":'<select data-role aria-label="Role for '+esc(p.name)+'">'+Object.keys(ROLES).map(r=>'<option value="'+r+'"'+(r===p.role?" selected":"")+">"+ROLES[r]+"</option>").join("")+'</select>'+(progList().length>1&&["gf","crew"].includes(p.role)?'<select data-prog aria-label="Program for '+esc(p.name)+'">'+progList().map(g=>'<option value="'+esc(g.id)+'"'+(g.id===(p.program||"eversource")?" selected":"")+">"+esc(g.name)+"</option>").join("")+"</select>":"")+'<button class="btn sm" type="button" data-reset>Reset password</button><button class="btn sm danger" type="button" data-rm>Remove</button>')+"</div></div>";}).join("");
     return'<div class="sec-h" style="margin:0">Current logins</div><div class="ulist">'+rows+'</div>'+
       '<div class="sec-h" style="margin:4px 0 0">Add a login</div><fieldset style="grid-template-columns:1fr 1fr">'+
       '<label class="f" for="nu-name">Full name<input id="nu-name" autocomplete="off"></label>'+
       '<label class="f" for="nu-user">Username<input id="nu-user" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="e.g. jdoe"></label>'+
       '<label class="f" for="nu-role">Role<select id="nu-role">'+["crew","gf","viewer","admin"].map(r=>'<option value="'+r+'">'+esc(ROLE_HELP[r])+"</option>").join("")+'</select></label>'+
       '<label class="f" for="nu-crew">Crew / lead (General Foreman logins)<input id="nu-crew" autocomplete="off" placeholder="optional"></label>'+
+      (progList().length>1?'<label class="f" for="nu-prog">Customer program (Construction Managers and General Foremen)<select id="nu-prog">'+progList().map(g=>'<option value="'+esc(g.id)+'">'+esc(g.name)+"</option>").join("")+"</select></label>":"")+
       '<label class="f wide" for="nu-pw">Password<input id="nu-pw" type="text" autocomplete="off" spellcheck="false"></label></fieldset>'+
       '<div class="row-inline"><button class="btn" type="button" id="nu-gen">Generate password</button><span class="sub">At least 10 characters. Give the username and password to the person directly.</span></div><div id="nu-done"></div>';
   };
@@ -323,6 +341,7 @@ function openLogins(){
     body.querySelector("#nu-gen").onclick=()=>{body.querySelector("#nu-pw").value=genPw();};
     body.querySelectorAll(".u[data-k]").forEach(row=>{const k=row.dataset.k;const p=(S.index.profiles||{})[k]||{};
       const sel=row.querySelector("[data-role]");if(sel)sel.onchange=async()=>{if(!hasToken()){toast("Connect saving in Settings first.");return;}try{await commitIndex(ix=>{ix.profiles[k]=Object.assign({},ix.profiles[k],{role:sel.value});},"Workflow: change role");toast(p.name+" is now "+ROLES[sel.value]);}catch(e){toast(errText(e));}};
+      const ps=row.querySelector("[data-prog]");if(ps)ps.onchange=async()=>{if(!hasToken()){toast("Connect saving in Settings first.");return;}try{await commitIndex(ix=>{ix.profiles[k]=Object.assign({},ix.profiles[k],{program:ps.value});},"Workflow: change program");toast(p.name+" now works on "+progById(ps.value).name);}catch(e){toast(errText(e));}};
       const rs=row.querySelector("[data-reset]");if(rs)rs.onclick=async()=>{if(!hasToken()){toast("Connect saving in Settings first.");return;}if(rs.disabled)return;rs.disabled=true;const pw=genPw();
         try{const entry=await wrapDek(pw);await commitConfig(c=>{c.users[k]=entry;},"Workflow: reset password");body.querySelector("#nu-done").innerHTML='<div class="okbox">New password for <b>'+esc(p.name)+'</b> ('+esc(p.username)+'): <code>'+esc(pw)+"</code><br>Give it to them directly. It is not shown again.</div>";}catch(e){toast(errText(e));}finally{rs.disabled=false;}};
       const rm=row.querySelector("[data-rm]");if(rm)rm.onclick=()=>confirmBox("Remove "+(p.name||"this login")+"?","They will no longer be able to sign in with this login.","Remove login",async()=>{
@@ -340,7 +359,7 @@ function openLogins(){
     const k=await userKey(user);if(S.config.users[k])throw new Error("That username already exists.");
     const entry=await wrapDek(pw);
     await commitConfig(c=>{c.users[k]=entry;},"Workflow: add login");
-    await commitIndex(ix=>{ix.profiles=ix.profiles||{};ix.profiles[k]={username:user,name,role:r,crew};},"Workflow: add login profile");
+    await commitIndex(ix=>{ix.profiles=ix.profiles||{};ix.profiles[k]={username:user,name,role:r,crew};const pg=body.querySelector("#nu-prog");if(pg&&["gf","crew"].includes(r)&&pg.value!=="eversource")ix.profiles[k].program=pg.value;},"Workflow: add login profile");
     body.innerHTML=draw();bind();
     body.querySelector("#nu-done").innerHTML='<div class="okbox">Login created for <b>'+esc(name)+'</b> ('+esc(ROLES[r])+').<br>Username: <code>'+esc(user)+'</code><br>Password: <code>'+esc(pw)+'</code><br>Give these to them directly. The password is not shown again. A new login can take a minute or two to start working.</div>';
   });
@@ -391,6 +410,9 @@ function refresh(){
   set("ct-ready",sheets().filter(isReady).length||"");set("ct-ts",canPayroll()&&sheets().filter(s=>isTe(s)&&s.status===ST.SUB).length||"");set("ct-sd",jobs().filter(j=>!j.archived).reduce((a,j)=>a+(j.poles||[]).filter(sdOn).length,0)||"");set("ct-ds",dsAlertCount()||"");
   document.getElementById("btn-new").hidden=!can.newSheet();
   document.querySelectorAll("[data-nav=rates]").forEach(a=>a.hidden=!canRates());document.querySelectorAll("[data-nav=reports]").forEach(a=>a.hidden=!canReports());document.querySelectorAll("[data-nav=invoices]").forEach(a=>a.hidden=!can.seeInvoices());document.querySelectorAll("[data-nav=ubl]").forEach(a=>a.hidden=!canUbl());document.querySelectorAll("[data-nav=timesheets]").forEach(a=>a.hidden=!canPayroll());document.querySelectorAll("[data-nav=rosters]").forEach(a=>a.hidden=!canRosters()||role()==="crew");
+  {const ctxJob=["job","jobedit","preflight"].includes(S.view)?jobById(S.docId):S.view==="sheet"?jobById((S.docs.get(S.docId)||{}).jobId):null;
+   if(role()==="gf"&&ctxJob&&!inMyProg(ctxJob)){S.view="overview";setTimeout(()=>toast("That job isn\u2019t in your program."),50);RP=null;}
+   else RP=ctxJob?progOf(ctxJob):null;}
   const v=S.view;
   if(v==="sheet")renderSheet();else if(v==="invoice")renderInvoice();else if(v==="invoices")renderInvoices();
   else if(v==="job")renderJob();else if(v==="addjob")renderAddJob();else if(v==="addjob-new")renderAddJobForm();else if(v==="jobedit")renderJobEdit();else if(v==="rates")renderRates();else if(v==="ubl")renderUbl();else if(v==="sheets")renderSheets();else if(v==="timesheets")renderTimesheets();else if(v==="roster")renderRoster();else if(v==="rosters")renderRosters();else if(v==="reports")renderReports();else if(v==="jobs")renderJobsList();else if(v==="paysheets")renderPaysheets();else if(v==="shutdowns")renderShutdowns();else if(v==="digsafe")renderDigSafe();else if(v==="preflight")renderPreflight();else renderOverview();
@@ -405,7 +427,7 @@ function priceSheet(d){
   const j=jobById(d.jobId),p=poleById(j,d.poleId),area=poleArea(j,p);const errs=[];
   if(!p)errs.push("Pole is not linked to the packet's pole list");
   if(!area)errs.push("No pricing area set for this pole");
-  const lines=(d.lines||[]).map(l=>{const u=unitInfo(l.key);let rate=null;
+  const pid=progOf(j);const lines=(d.lines||[]).map(l=>{const u=unitInfo(l.key,pid);let rate=null;
     if(u.noRate)errs.push(u.item+" has no rate on the Unit Rate Master");else if(u.unknown)errs.push("Unit "+l.key+" is not on the Unit Rate Master");
     else if(area){rate=u.rates[area];if(rate==null)errs.push(u.item+" has no "+area+" rate");}
     return{key:l.key,workType:u.workType,item:u.item,qty:Number(l.qty),note:l.note||"",rate:rate==null?null:rate,ext:rate==null?null:Number(l.qty)*rate};});
@@ -557,9 +579,13 @@ function openSheetForm(id,presetJob,only){
   if(!act.length){toast(can.setup()?"Add a job first (Add Job).":"No jobs are set up yet. Ask billing to add the job.",7000);return;}
   if(!d.jobId&&act.length===1)d.jobId=act[0].id;
   const qty={};const notes={};(d.lines||[]).forEach(l=>{qty[l.key]=l.qty;notes[l.key]=l.note||"";});
-  const others=(d.lines||[]).filter(l=>!CREW_KEYS.has(l.key)).map(l=>({key:l.key,qty:l.qty,note:l.note||""}));
-  const otherUnits=(rates()?rates().units:[]).filter(u=>!CREW_KEYS.has(u.key)&&!RETIRED.has(u.key));
-  const sec=CREW_SECTIONS.map(s=>'<div class="cl-sec"><div class="cl-h"><span>'+esc(s[0])+'</span><span>Qty</span></div>'+s[1].map(it=>'<label class="cl-row"><span>'+esc(it[1])+(it[0]===CK&&can.seePrice()?' <span class="sub">(no rate on file)</span>':"")+'</span><input type="number" inputmode="decimal" step="any" min="0" data-q="'+esc(it[0])+'" value="'+esc(qty[it[0]]==null?"":qty[it[0]])+'" aria-label="'+esc(s[0]+" — "+it[1])+' quantity"></label>').join("")+"</div>").join("");
+  let others=(d.lines||[]).filter(l=>!CREW_KEYS.has(l.key)).map(l=>({key:l.key,qty:l.qty,note:l.note||""}));
+  /* units come from the job's program; Eversource keeps its paper-checklist layout, other programs pick units from their own list */
+  const fpid=d.jobId?progOf(jobById(d.jobId)):(RP||myProg()||(act.length&&act.every(j=>progOf(j)===progOf(act[0]))?progOf(act[0]):"eversource"));
+  const evs=fpid==="eversource";
+  const otherUnits=(rates(fpid)?rates(fpid).units:[]).filter(u=>!(evs&&CREW_KEYS.has(u.key))&&!RETIRED.has(u.key));
+  if(!evs)others=(d.lines||[]).map(l=>({key:l.key,qty:l.qty,note:l.note||""}));
+  const sec=!evs?"":CREW_SECTIONS.map(s=>'<div class="cl-sec"><div class="cl-h"><span>'+esc(s[0])+'</span><span>Qty</span></div>'+s[1].map(it=>'<label class="cl-row"><span>'+esc(it[1])+(it[0]===CK&&can.seePrice()?' <span class="sub">(no rate on file)</span>':"")+'</span><input type="number" inputmode="decimal" step="any" min="0" data-q="'+esc(it[0])+'" value="'+esc(qty[it[0]]==null?"":qty[it[0]])+'" aria-label="'+esc(s[0]+" — "+it[1])+' quantity"></label>').join("")+"</div>").join("");
   const body=(pick?'<fieldset class="sf-done"><legend>Is this location complete?</legend><label class="chk"><input type="radio" name="sf-done" value="yes"'+(id?"":" checked")+'> <b>Complete</b> — submit to the CM</label><label class="chk"><input type="radio" name="sf-done" value="no"'+(id?" checked":"")+'> <b>Not complete</b> — save as Started. The pole may be set and some units done; it is not sent to the CM or billed until you finish it.</label></fieldset>':"")+
     '<fieldset><legend>Sheet header</legend>'+
     '<label class="f" for="sf-date">Date<input type="date" id="sf-date" value="'+esc(d.workDate)+'"></label>'+
@@ -573,8 +599,8 @@ function openSheetForm(id,presetJob,only){
     '<label class="f wide" for="sf-pq">Pole # / location — search street, pole # or ticket<input id="sf-pq" type="search" autocomplete="off" placeholder="e.g. Bent St, P43, PT4382921"></label>'+
     '<div class="wide polepick" id="sf-poles" role="listbox" aria-label="Poles on the packet"></div>'+
     '<label class="f wide" for="sf-ptxt" id="sf-ptxt-w" hidden>Pole not on the packet list — describe it<input id="sf-ptxt" value="'+esc(d.poleText)+'"></label></fieldset>'+
-    '<div><div class="sec-h">Units completed at this pole</div><p class="sub" style="margin:-4px 0 8px">Enter a quantity only beside units actually performed. Leave the rest blank.</p><div class="cl-grid">'+sec+"</div></div>"+
-    '<div><div class="sec-h">Other units</div><div id="sf-other" class="linelist"></div><button class="btn" type="button" id="sf-add-o" style="margin-top:8px">+ Add another unit</button></div>'+
+    (evs?'<div><div class="sec-h">Units completed at this pole</div><p class="sub" style="margin:-4px 0 8px">Enter a quantity only beside units actually performed. Leave the rest blank.</p><div class="cl-grid">'+sec+"</div></div>":"")+
+    '<div><div class="sec-h">'+(evs?"Other units":"Units completed at this location")+'</div><div id="sf-other" class="linelist"></div><button class="btn" type="button" id="sf-add-o" style="margin-top:8px">+ Add another unit</button></div>'+
     '<div><div class="sec-h">Photos of the location</div>'+photoSlotsHtml("sf",needPhotos())+"</div>"+
     '<label class="f wide" for="sf-notes">Notes / extras / difficulty justification<textarea id="sf-notes">'+esc(d.notes)+"</textarea></label>";
   const m=modal(id?"Edit "+d.no:"Daily unit sheet",body,'<button class="btn" type="button" data-x>Cancel</button><button class="btn primary" type="button" id="sf-save">'+(pick?(id?"Save":"Save"):(d.status===ST.RET?"Save &amp; resubmit":"Save changes"))+"</button>","wide");
@@ -594,7 +620,10 @@ function openSheetForm(id,presetJob,only){
       '<button type="button" class="pp'+(notOnList?" on":"")+'" data-p="__none">Pole not on the list</button>':'<span class="sub">Pick the job first.</span>');
     pbox.querySelectorAll("[data-p]").forEach(b=>b.onclick=()=>{if(b.dataset.p==="__none"){notOnList=true;selPole="";}else{selPole=b.dataset.p;notOnList=false;if(!id)pfPrefillForm(m,poleById(jobById(jsel.value),selPole),slots,others,drawOthers);}drawPoles();});
     m.querySelector("#sf-ptxt-w").hidden=!notOnList;}
-  pq.oninput=drawPoles;jsel.onchange=()=>{selPole="";drawPoles();};drawPoles();
+  pq.oninput=drawPoles;jsel.onchange=()=>{selPole="";
+    /* a job in another program uses a different unit list: reopen the form for that job */
+    if(jsel.value&&progOf(jobById(jsel.value))!==fpid){const nj=jsel.value;closeOverlay();RP=progOf(jobById(nj));openSheetForm(id,nj,only);return;}
+    drawPoles();};drawPoles();
   const obox=m.querySelector("#sf-other");
   function drawOthers(){obox.innerHTML=others.map((o,i)=>'<div class="line" data-i="'+i+'"><label class="f code">Unit<select data-k="key"><option value="">Select…</option>'+otherUnits.map(u=>'<option value="'+esc(u.key)+'"'+(u.key===o.key?" selected":"")+">"+esc(u.workType+" — "+u.item)+"</option>").join("")+(o.key&&!otherUnits.some(u=>u.key===o.key)?'<option selected value="'+esc(o.key)+'">'+esc(unitInfo(o.key).item)+"</option>":"")+'</select></label><label class="f qty">Qty<input data-k="qty" type="number" step="any" inputmode="decimal" min="0" value="'+esc(o.qty)+'"></label><button class="btn sm danger rm" type="button" aria-label="Remove unit">✕</button><label class="f wide nt">Note<input data-k="note" value="'+esc(o.note)+'" placeholder="optional"></label></div>').join("");
     obox.querySelectorAll(".line").forEach(row=>{const i=+row.dataset.i;row.querySelectorAll("[data-k]").forEach(inp=>{const ev=inp.tagName==="SELECT"?"onchange":"oninput";inp[ev]=()=>{others[i][inp.dataset.k]=inp.value;};});row.querySelector(".rm").onclick=()=>{others.splice(i,1);drawOthers();};});}
@@ -805,7 +834,7 @@ function renderOverview(){
 
 /* ---------- GF sign-off: tick sheets, sign, and they move to Ready to bill ---------- */
 const canGfSign=()=>W()&&(isAdmin()||role()==="gf");
-function unitsText(d){if(d.kind==="te")return teSummary(d);return(d.lines||[]).map(l=>unitInfo(l.key).item+" × "+fmtN(l.qty)).join(", ");}
+function unitsText(d){if(d.kind==="te")return teSummary(d);const pid=sheetProg(d);return(d.lines||[]).map(l=>unitInfo(l.key,pid).item+" × "+fmtN(l.qty)).join(", ");}
 function gfTable(host,list,showJob){
   const sel=new Set();
   host.innerHTML=list.length?'<div class="row-inline" style="margin-bottom:8px;align-items:center"><button class="btn sm" type="button" data-all>Select all</button><button class="btn sm" type="button" data-none>Clear</button><span class="sub" data-cnt></span><span style="margin-left:auto"></span><button class="btn primary" type="button" data-sign disabled>CM sign &amp; approve</button></div>'+
@@ -1120,11 +1149,12 @@ function checkLocs(rows,existing){
     const t=L.ticket.trim().toUpperCase();if(t){if(seen.has(t))errs.push("Row "+(i+1)+": Ticket "+L.ticket+" is already on this job.");seen.add(t);}});
   return{used:used.map(L=>{const o={};Object.keys(L).forEach(k=>{if(k[0]!=="_")o[k]=String(L[k]==null?"":L[k]).trim();});return o;}),errs};}
 /* ---------- job fields (Add Job form + Edit job) ---------- */
-const JOB_FIELDS=[["name","Job name *","text",true],["billing","Billing type *","billing"],["teSet","T&E pricing *","teset"],["teArea","Service area *","tearea"],["customer","Customer (bill to) *","text"],["po","PO","text"],["wo","WO / Job #","text"],["town","Town / service area","text"],["gf","Construction Manager","gf"],["estStart","Est. start","date"],["estFinish","Est. finish","date"],["area","Default pricing area","area"],["gfKeys","General Foremen assigned (only they see this job)","gfkeys",true],["desc","Description","textarea",true]];
-const blankJob=()=>({gfKeys:[],name:"",billing:"units",teSet:"",teArea:"",customer:"Eversource",po:"",wo:"",town:"",gf:"",estStart:"",estFinish:"",area:"",desc:""});
+const JOB_FIELDS=[["program","Customer program *","program"],["name","Job name *","text",true],["billing","Billing type *","billing"],["teSet","T&E pricing *","teset"],["teArea","Service area *","tearea"],["customer","Customer (bill to) *","text"],["po","PO","text"],["wo","WO / Job #","text"],["town","Town / service area","text"],["gf","Construction Manager","gf"],["estStart","Est. start","date"],["estFinish","Est. finish","date"],["area","Default pricing area","area"],["gfKeys","General Foremen assigned (only they see this job)","gfkeys",true],["desc","Description","textarea",true]];
+const blankJob=()=>({program:RP||myProg()||"eversource",gfKeys:[],name:"",billing:"units",teSet:"",teArea:"",customer:"Eversource",po:"",wo:"",town:"",gf:"",estStart:"",estFinish:"",area:"",desc:""});
 function gfNames(){const p=(S.index&&S.index.profiles)||{};return Object.values(p).filter(x=>x.role==="gf").map(x=>x.name).sort();}
 function jobFieldsHtml(pre,v){
   return JOB_FIELDS.map(([k,l,t,wide])=>{const id=pre+"-"+k;const val=v[k]==null?"":v[k];
+    if(t==="program"){const cur=val||"eversource";if(progList().length<2)return'<input type="hidden" id="'+id+'" value="'+esc(cur)+'">';return'<label class="f" for="'+id+'">'+esc(l)+'<select id="'+id+'" data-progsel>'+progList().map(p=>'<option value="'+esc(p.id)+'"'+(p.id===cur?" selected":"")+">"+esc(p.name)+"</option>").join("")+"</select></label>";}
     if(t==="area")return'<label class="f" data-bill="units" for="'+id+'">'+esc(l)+areaSelect(id,val)+"</label>";
     if(t==="billing")return'<label class="f" for="'+id+'">'+esc(l)+'<select id="'+id+'" data-billsel><option value="units"'+(val!=="te"&&val!=="roster"?" selected":"")+'>Units (unit sheets)</option><option value="te"'+(val==="te"?" selected":"")+">T&amp;E (time &amp; equipment)</option><option value=\"roster\""+(val==="roster"?" selected":"")+">Roster only (no location tracking)</option></select></label>";
     if(t==="teset"){const ss=teSets();return'<label class="f" data-bill="te" for="'+id+'">'+esc(l)+'<select id="'+id+'" data-tesetsel><option value="">'+(ss.length?"Select pricing…":"None loaded yet (Rates tab)")+"</option>"+ss.map(x=>'<option value="'+esc(x.id)+'"'+(x.id===val||(!val&&ss.length===1)?" selected":"")+">"+esc(x.name)+"</option>").join("")+"</select></label>";}
@@ -1134,7 +1164,12 @@ function jobFieldsHtml(pre,v){
     if(t==="gf")return'<label class="f" for="'+id+'">'+esc(l)+'<input id="'+id+'" list="'+pre+'-gfl" value="'+esc(val)+'" autocomplete="off"><datalist id="'+pre+'-gfl">'+gfNames().map(n=>"<option>"+esc(n)+"</option>").join("")+"</datalist></label>";
     return'<label class="f'+(wide?" wide":"")+'" for="'+id+'">'+esc(l)+'<input id="'+id+'"'+(t==="date"?' type="date"':"")+' value="'+esc(val)+'"></label>';}).join("");}
 function readJobFields(root,pre){const v={};JOB_FIELDS.forEach(([k,,t])=>{const el=root.querySelector("#"+pre+"-"+k);if(t==="gfkeys"){v[k]=el?[...el.querySelectorAll("[data-gfk]:checked")].map(x=>x.value):[];return;}v[k]=el?String(el.value||"").trim():"";});if(!v.billing)v.billing="units";if(v.billing!=="te"){v.teSet="";v.teArea="";}else{const ts=teSetById(v.teSet);if(!ts||teAreaFree(ts))v.teArea="";}return v;}
-function bindBilling(root){const sel=root.querySelector("[data-billsel]");if(!sel)return;const ts=root.querySelector("[data-tesetsel]"),aw=root.querySelector("[data-tearea]");const asel=aw&&aw.querySelector("select");
+/* changing a job's program switches the pricing areas to that program's list; the customer name follows unless it was typed in */
+function bindProgram(root){const ps=root.querySelector("[data-progsel]");if(!ps)return;RP=ps.value;let last=ps.value;
+  ps.addEventListener("change",()=>{RP=ps.value;const cu=root.querySelector("[id$='-customer']");if(cu&&(cu.value.trim()===""||cu.value.trim()===progById(last).name))cu.value=progById(ps.value).name;last=ps.value;
+    root.querySelectorAll("select[id$='-area']").forEach(sel=>{const cur=sel.value;const areas=rates()?rates().areas:[];sel.innerHTML='<option value="">— not set —</option>'+areas.map(a=>"<option"+(a===cur?" selected":"")+">"+esc(a)+"</option>").join("");});
+    root.dispatchEvent(new CustomEvent("jobprog"));});}
+function bindBilling(root){bindProgram(root);const sel=root.querySelector("[data-billsel]");if(!sel)return;const ts=root.querySelector("[data-tesetsel]"),aw=root.querySelector("[data-tearea]");const asel=aw&&aw.querySelector("select");
   const upd=()=>{const te=sel.value==="te";const ro=sel.value==="roster";root.querySelectorAll("[data-bill]").forEach(el=>{el.hidden=el.dataset.bill!==(te?"te":ro?"roster":"units");});root.querySelectorAll("[data-nolocs]").forEach(el=>{el.hidden=ro;});
     if(aw){const set=ts?teSetById(ts.value):null;const need=te&&set&&!teAreaFree(set);aw.hidden=!need;if(need){const cur=asel.value||asel.dataset.val;asel.innerHTML='<option value="">— pick —</option>'+set.areas.map(a=>"<option"+(a===cur?" selected":"")+">"+esc(a)+"</option>").join("");}}};
   sel.addEventListener("change",upd);if(ts)ts.addEventListener("change",upd);upd();}
@@ -1178,7 +1213,7 @@ function renderAddJobForm(){
     '<div data-nolocs><h2 class="sec">Job package &amp; locations</h2><div id="aj-grid"></div></div><div class="note" data-bill="roster">Roster only: this job shows up on the General Foreman\'s daily roster and in the Field HUD. No locations, unit sheets, Pre Flight or invoices are tracked for it.</div>'+
     '<div class="row-inline" style="justify-content:flex-end;margin-top:4px"><span class="err" id="aj-err" role="alert" style="margin:0 auto 0 0"></span><button class="btn" type="button" id="aj-cancel">Cancel</button><button class="btn primary" type="button" id="aj-save">Create job</button></div>';
   main.querySelectorAll("[id^=aj-]").forEach(el=>{if(!/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)||el.closest("#aj-grid"))return;const ev=el.tagName==="SELECT"?"onchange":"oninput";el[ev]=()=>{st.f[el.id.slice(3)]=el.value;};});
-  locGrid(document.getElementById("aj-grid"),st);bindBilling(main);main.querySelectorAll("[data-gfk]").forEach(cb=>cb.onchange=()=>{st.f.gfKeys=[...main.querySelectorAll("[data-gfk]:checked")].map(x=>x.value);});
+  locGrid(document.getElementById("aj-grid"),st);bindBilling(main);main.addEventListener("jobprog",()=>locGrid(document.getElementById("aj-grid"),st));main.querySelectorAll("[data-gfk]").forEach(cb=>cb.onchange=()=>{st.f.gfKeys=[...main.querySelectorAll("[data-gfk]:checked")].map(x=>x.value);});
   document.getElementById("aj-cancel").onclick=()=>{const dirty=st.rows.length||st.f.name||st.pkgFile;if(dirty&&!confirm("Discard this job?"))return;S.addJob=null;location.hash="addjob";};
   document.getElementById("aj-save").onclick=async e=>{const err=document.getElementById("aj-err");err.textContent="";const b=e.target;
     const v=readJobFields(main,"aj");const fe=jobFieldErr(v);if(fe){err.textContent=fe;return;}v.test=!!document.getElementById("aj-test").checked;const roOnly=v.billing==="roster";
@@ -1219,10 +1254,10 @@ function renderJobEdit(){
     '<div class="row-inline" style="justify-content:flex-end;margin-top:4px"><span class="err" id="je-err" role="alert" style="margin:0 auto 0 0"></span><button class="btn" type="button" id="je-cancel">Cancel</button><button class="btn primary" type="button" id="je-save">Save changes</button></div>';
   main.querySelectorAll("[id^=je-]").forEach(el=>{if(!/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)||el.id==="je-arch"||el.id==="je-test")return;el[el.tagName==="SELECT"?"onchange":"oninput"]=()=>{st.f[el.id.slice(3)]=el.value;};});
   document.getElementById("je-arch").onchange=e=>{st.archived=e.target.checked;};document.getElementById("je-test").onchange=e=>{st.test=e.target.checked;};
-  locGrid(document.getElementById("je-grid"),st);bindBilling(main);main.querySelectorAll("[data-gfk]").forEach(cb=>cb.onchange=()=>{st.f.gfKeys=[...main.querySelectorAll("[data-gfk]:checked")].map(x=>x.value);});
+  locGrid(document.getElementById("je-grid"),st);bindBilling(main);main.addEventListener("jobprog",()=>locGrid(document.getElementById("je-grid"),st));main.querySelectorAll("[data-gfk]").forEach(cb=>cb.onchange=()=>{st.f.gfKeys=[...main.querySelectorAll("[data-gfk]:checked")].map(x=>x.value);});
   document.getElementById("je-cancel").onclick=()=>{S.jobEdit=null;location.hash="job-"+j.id;};
   document.getElementById("je-save").onclick=async e=>{const err=document.getElementById("je-err");err.textContent="";const b=e.target;
-    const v=readJobFields(main,"je");const fe=jobFieldErr(v,j.id);if(fe){err.textContent=fe;return;}v.archived=st.archived;v.test=st.test;
+    const v=readJobFields(main,"je");const fe=jobFieldErr(v,j.id);if(fe){err.textContent=fe;return;}if(progOf(j)!==v.program&&allSheets().some(x=>x.jobId===j.id)){err.textContent="This job already has sheets, so its program can\u2019t change.";return;}v.archived=st.archived;v.test=st.test;
     if((j.billing||"units")!==v.billing&&sheets().some(s=>s.jobId===j.id)){err.textContent="This job already has sheets, so its billing type can't change. Set up a new job instead.";return;}
     if(v.billing==="roster"){if(!canSave())return;b.disabled=true;
       try{await commitIndex(ix=>{const t=(ix.jobs||[]).find(x=>x.id===j.id);if(!t)throw new Error("This job was removed by someone else.");const now=new Date().toISOString();
@@ -1262,8 +1297,9 @@ function openJobForm(id){
   const m=modal("Edit job",'<fieldset style="grid-template-columns:1fr 1fr">'+jobFieldsHtml("jf",j)+'<label class="f chk wide" for="jf-arch"><input type="checkbox" id="jf-arch"'+(j.archived?" checked":"")+"> Closed (hide from crews)</label></fieldset>"+
     '<p class="sub" style="margin:0">The pricing area picks the Eversource rate column. Each location uses this default unless a different area is set on that location.</p>',
     '<button class="btn" type="button" data-x>Cancel</button><button class="btn primary" type="button" id="jf-save">Save job</button>');
+  bindProgram(m);
   m.querySelector("#jf-save").onclick=e=>busyRun(e.target,m,async()=>{
-    const v=readJobFields(m,"jf");const fe=jobFieldErr(v,id);if(fe)throw new Error(fe);v.archived=m.querySelector("#jf-arch").checked;
+    const v=readJobFields(m,"jf");const fe=jobFieldErr(v,id);if(fe)throw new Error(fe);if(progOf(jobById(id))!==v.program&&allSheets().some(x=>x.jobId===id))throw new Error("This job already has sheets, so its program can\u2019t change.");v.archived=m.querySelector("#jf-arch").checked;
     if(!canSave())return;
     await commitIndex(ix=>{const t=(ix.jobs||[]).find(x=>x.id===id);if(t)Object.assign(t,v,{updatedAt:new Date().toISOString(),updatedBy:S.me.name});},"Workflow: save job");
     closeOverlay();refresh();toast("Job saved");
@@ -1300,14 +1336,16 @@ function openPoleForm(jid,pid){
 /* ---------- rates & template ---------- */
 function renderRates(){
   if(!canRates()){location.hash="overview";return;}
-  const r=rates();const tm=S.index.template;
-  main.innerHTML='<section class="jobhead"><div><h1>Rates &amp; invoice template</h1><div class="meta">'+(tm?"Template: <b>"+esc(tm.name)+"</b> · loaded "+esc(fmtT(tm.at))+" by "+esc(tm.by)+" · "+esc(tm.slots)+" pole slots per invoice":"No template loaded yet")+'</div></div><div class="acts"><button class="btn" type="button" id="r-dl"'+(tm?"":" disabled")+'>Download template</button><button class="btn primary w-only" type="button" id="r-up">Load new template</button></div></section>'+
+  if(S.rateProg&&S.rateProg!=="eversource"&&progList().some(p=>p.id===S.rateProg))return renderProgRates(S.rateProg);
+  const r=rates("eversource");const tm=S.index.template;
+  main.innerHTML=progTabs()+'<section class="jobhead"><div><h1>Eversource rates &amp; invoice template</h1><div class="meta">'+(tm?"Template: <b>"+esc(tm.name)+"</b> · loaded "+esc(fmtT(tm.at))+" by "+esc(tm.by)+" · "+esc(tm.slots)+" pole slots per invoice":"No template loaded yet")+'</div></div><div class="acts"><button class="btn" type="button" id="r-dl"'+(tm?"":" disabled")+'>Download template</button><button class="btn primary w-only" type="button" id="r-up">Load new template</button></div></section>'+
     '<div class="note">Rates come straight from the template\'s <b>Unit Rate Master</b> and are applied by each pole\'s pricing area, the same way the workbook does it. To change rates, update the Unit Rate Master in the master template and load it here; the app shows every rate change before saving.</div>'+
     (r&&r.extraSources?r.extraSources.map(x=>'<div class="note"><b>'+esc(x.areas.join(" and "))+"</b> rates come from "+esc(x.file)+", loaded "+esc(fmtD(x.at.slice(0,10)))+" by "+esc(x.by)+". "+esc(x.note||"")+"</div>").join(""):"")+
     (r?'<div class="tablebox"><table class="static"><thead><tr><th>Work type</th><th>Unit item</th>'+r.areas.map(a=>'<th class="num">'+esc(a)+"</th>").join("")+"</tr></thead><tbody>"+r.units.map(u=>"<tr><td>"+esc(u.workType)+'</td><td class="wrapc"><b>'+esc(u.item)+"</b>"+(u.extra?' <span class="chip c-req" title="Not on the Eversource invoice template">Linewise only</span>':"")+"</td>"+r.areas.map(a=>'<td class="mono num">'+(u.rates[a]==null?'<span class="sub">—</span>':money(u.rates[a]))+"</td>").join("")+"</tr>").join("")+
       '<tr><td>Pole Set</td><td><b>C&amp;K</b> <span class="sub">(on the crew checklist)</span></td>'+r.areas.map(()=>'<td class="num"><span class="late">No rate</span></td>').join("")+"</tr></tbody></table></div>":'<div class="empty"><b>No rates yet</b>Load the master template to bring in the Unit Rate Master.</div>');
   document.getElementById("r-dl").onclick=async()=>{try{const b=await templateBuf();download(new Blob([b],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}),tm.name);}catch(e){toast(errText(e),8000);}};
   const up=document.getElementById("r-up");if(up)up.onclick=openTemplateUpload;
+  bindProgTabs();
   main.insertAdjacentHTML("beforeend",'<div id="te-rates"></div><div id="pay-tpl"></div>');teRatesSection(document.getElementById("te-rates"));payTplSection(document.getElementById("pay-tpl"));
 }
 function openTemplateUpload(){
@@ -1317,7 +1355,7 @@ function openTemplateUpload(){
   let parsed=null,buf=null,name="";
   m.querySelector("#tu-file").onchange=async ev=>{const f=ev.target.files[0];if(!f)return;name=f.name;const pv=m.querySelector("#tu-prev");pv.innerHTML='<p class="sub">Reading…</p>';
     try{buf=await f.arrayBuffer();parsed=await TMPL.parse(buf);}catch(e){pv.innerHTML='<div class="err">'+esc(errText(e))+"</div>";parsed=null;m.querySelector("#tu-save").disabled=true;return;}
-    const old=rates();const chg=[];const om=new Map((old?old.units:[]).map(u=>[u.key,u]));
+    const old=rates("eversource");const chg=[];const om=new Map((old?old.units:[]).map(u=>[u.key,u]));
     parsed.units.forEach(u=>{const o=om.get(u.key);if(!o)chg.push([u.item,"new unit"]);else parsed.areas.forEach(a=>{if(o.rates[a]!==u.rates[a])chg.push([u.item+" · "+a,money(o.rates[a])+" → "+money(u.rates[a])]);});});
     (old?old.units:[]).forEach(o=>{if(!parsed.units.some(u=>u.key===o.key))chg.push([o.item,"removed"]);});
     pv.innerHTML='<div class="okbox">'+parsed.units.length+" units × "+parsed.areas.length+" pricing areas · "+parsed.layout.slots+" pole slots · "+parsed.layout.perPole+" unit rows per pole</div>"+
@@ -1360,10 +1398,10 @@ function buildInvoice(sel){
     const k=pr.pole.id;const e=byPole.get(k)||{pole:pr.pole,area:pr.area,sheets:[],qty:new Map()};e.sheets.push(s);
     pr.lines.forEach(l=>{const q=e.qty.get(l.key)||{qty:0,notes:[]};q.qty+=l.qty;if(l.note)q.notes.push(l.note);e.qty.set(l.key,q);});byPole.set(k,e);});
   const j=sel.length?jobById(sel[0].jobId):null;
-  const order=rates()?rates().units.map(u=>u.key):[];
+  const pid=progOf(j);const order=rates(pid)?rates(pid).units.map(u=>u.key):[];
   const poles=[...byPole.values()].sort((a,b)=>(a.pole.n||0)-(b.pole.n||0)).map((e,i)=>{const p=e.pole;
     const lines=[];
-    [...e.qty.entries()].sort((a,b)=>order.indexOf(a[0])-order.indexOf(b[0])).forEach(([key,q])=>{const u=unitInfo(key);const rate=u.rates?u.rates[e.area]:null;lines.push({key,workType:u.workType,item:u.item,qty:Math.round(q.qty*10000)/10000,rate:rate==null?null:rate,ext:rate==null?null:q.qty*rate,note:q.notes.join("; ")});});
+    [...e.qty.entries()].sort((a,b)=>order.indexOf(a[0])-order.indexOf(b[0])).forEach(([key,q])=>{const u=unitInfo(key,pid);const rate=u.rates?u.rates[e.area]:null;lines.push({key,workType:u.workType,item:u.item,qty:Math.round(q.qty*10000)/10000,rate:rate==null?null:rate,ext:rate==null?null:q.qty*rate,note:q.notes.join("; ")});});
     const lastGf=e.sheets.map(s=>s.gfAt).sort().pop(),lastBill=e.sheets.map(s=>s.billAt).sort().pop();
     return{slot:"P"+String(i+1).padStart(2,"0"),poleId:p.id,n:p.n,ticket:p.ticket,town:p.town,street:p.street,esPole:p.esPole,vzPole:p.vzPole,pdfPage:p.pdfPage,woJob:p.woJob||(j?j.wo:""),area:e.area,notes:p.notes||"",
       gfBy:[...new Set(e.sheets.map(s=>s.gfBy))].join(", "),gfDate:isoDay(lastGf),billBy:[...new Set(e.sheets.map(s=>s.billBy))].join(", "),billDate:isoDay(lastBill),sheetNos:e.sheets.map(s=>s.no),lines,total:lines.reduce((a,l)=>a+(l.ext||0),0)};});
@@ -1403,7 +1441,7 @@ function openInvoiceForm(presetJob){
     if(invoices().some(i=>i.no.toLowerCase()===no.toLowerCase()&&i.status!=="Void"))throw new Error("Invoice "+no+" already exists.");
     const sel=ready.filter(s=>chosen.has(s.id));if(!sel.length)throw new Error("Select at least one sheet.");
     const b=buildInvoice(sel);if(b.errs.length)throw new Error("Fix the items listed first.");
-    const j=jobById(jobSel.value);const r=rates();
+    const j=jobById(jobSel.value);const r=rates(progOf(j));
     if(b.kind==="te"){const tdoc={kind:"te",no,date,jobId:j.id,jobName:j.name,customer:j.customer||(r&&r.customer)||"",terms:(r&&r.terms)||"",po:m.querySelector("#if-po").value.trim(),period:m.querySelector("#if-per").value.trim(),pkg:m.querySelector("#if-pkg").value.trim(),
         sheetIds:sel.map(s=>s.id),days:b.days,summary:b.summary,labor:b.labor,equipment:b.equipment,poles:[],total:b.total,status:"Draft",from:(r&&r.from)||[]};
       const tid=await createDoc("invoice",tdoc,"T&E invoice built: "+b.days.length+" day(s) · total "+money(b.total));if(!tid)return;const tf=[];
@@ -1452,7 +1490,8 @@ function renderInvoice(){
   if(!i||i.type!=="invoice"||!can.seeInvoices()){main.innerHTML='<a class="back" href="#invoices">← Invoices</a><div class="empty"><b>Invoice not found</b></div>';return;}
   if(i.kind==="te")return renderTeInvoice(i,id);
   const chk=cents(i.poles.reduce((a,p)=>a+p.lines.reduce((x,l)=>x+(l.ext||0),0),0));const tieOk=chk===cents(i.total);
-  const acts=['<button class="btn primary" type="button" id="v-xls">Eversource template (.xlsx)</button><button class="btn" type="button" id="v-pdf">P&amp;G invoice PDF</button>'];
+  const evs=progOf(jobById(i.jobId))==="eversource";
+  const acts=[(evs?'<button class="btn primary" type="button" id="v-xls">Eversource template (.xlsx)</button>':"")+'<button class="btn'+(evs?"":" primary")+'" type="button" id="v-pdf">P&amp;G invoice PDF</button>'];
   if(can.invoice()&&i.status==="Draft")acts.push('<button class="btn" type="button" id="v-sent">Mark as sent</button>');
   if(role()==="admin"&&i.status!=="Void")acts.push('<button class="btn" type="button" id="v-adj">Change date / total</button>');
   if(can.invoice()&&i.status!=="Void")acts.push('<button class="btn danger" type="button" id="v-void">Void</button>');
@@ -1467,7 +1506,7 @@ function renderInvoice(){
       p.lines.map(l=>"<tr><td>"+esc(l.workType)+"</td><td>"+esc(l.item)+'</td><td class="mono num">'+fmtN(l.qty)+'</td><td class="mono num">'+money(l.rate)+'</td><td class="mono num">'+money(l.ext)+'</td><td class="sub">'+esc(l.note)+"</td></tr>").join("")+
       '</tbody><tfoot><tr><td colspan="4" class="num"><b>Pole '+p.slot+' total</b></td><td class="mono num"><b>'+money(p.total)+'</b></td><td class="sub">'+esc(p.sheetNos.join(", "))+"</td></tr></tfoot></table></div>").join("")+
     '<h2 class="sec">History</h2>'+histHtml(i);
-  document.getElementById("v-xls").onclick=e=>exportTemplate(i,e.target);
+  {const vx=document.getElementById("v-xls");if(vx)vx.onclick=e=>exportTemplate(i,e.target);}
   document.getElementById("v-pdf").onclick=()=>printInvoice(i);const va=document.getElementById("v-adj");if(va)va.onclick=()=>openInvAdjust(id);
   const s=document.getElementById("v-sent");if(s)s.onclick=()=>confirmBox("Mark "+i.no+" as sent?","Record that this invoice package was submitted (Ariba).","Mark sent",async n=>{await commitDoc(id,x=>{x.status="Sent";x.sentAt=new Date().toISOString();x.sentBy=S.me.name;},"Marked sent"+(n?": "+n:""));},{note:"Note"});
   const v=document.getElementById("v-void");if(v)v.onclick=()=>confirmBox("Void invoice "+i.no+"?","Its unit sheets go back to Ready to invoice so they can be billed again. The voided invoice stays on record.","Void invoice",async n=>{

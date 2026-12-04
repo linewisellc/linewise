@@ -4,7 +4,9 @@ const RO_WX={st:2,ot:0,dt:0,eq:0};  /* Inclement Weather Day: 2 ST hours pay, eq
 const roDef=d=>d&&d.weather?RO_WX:RO_DEF;
 const wxChip='<span class="chip c-bad">Inclement Weather Day</span>';
 const RO_ROLE_CODE=(()=>{const m={};Object.entries(TE_CODE_ROLE).forEach(([k,v])=>{if(!m[v])m[v]=k;});return m;})();
-const rosters=()=>[...S.docs.entries()].filter(([,d])=>d.type==="roster").map(([id,d])=>Object.assign({id},d));
+const rosters=()=>{const a=[...S.docs.entries()].filter(([,d])=>d.type==="roster").map(([id,d])=>Object.assign({id},d));
+  /* a Construction Manager sees the rosters of his own program's General Foremen */
+  return S.me&&role()==="gf"?a.filter(r=>profProg(r.gfKey)===myProg()):a;};
 const weekMon=iso=>{const d=new Date(iso+"T12:00:00Z");const k=(d.getUTCDay()+6)%7;return addDays(iso,-k);};
 const roWeekDays=ws=>[0,1,2,3,4,5].map(i=>addDays(ws,i));
 const roOf=(gfKey,date)=>rosters().find(r=>r.gfKey===gfKey&&r.date===date);
@@ -254,7 +256,7 @@ function roPickEquip(st,ci,done){const d=st.doc;const on=new Set(roAllEq(d).map(
 
 /* Payroll tab: any General Foreman's rosters for the week (admins / billing) */
 function roAdminSection(host){if(!host)return;const prof=(S.index&&S.index.profiles)||{};
-  const keys=[...new Set(Object.keys(prof).filter(k=>prof[k].role==="crew").concat(rosters().map(r=>r.gfKey)))];if(!keys.length){host.innerHTML="";return;}
+  const keys=[...new Set(Object.keys(prof).filter(k=>prof[k].role==="crew"&&(!myProg()||profProg(k)===myProg())).concat(rosters().map(r=>r.gfKey)))];if(!keys.length){host.innerHTML="";return;}
   if(!S.roGf||!keys.includes(S.roGf))S.roGf=keys.slice().sort((a,b)=>rosters().filter(r=>r.gfKey===b).length-rosters().filter(r=>r.gfKey===a).length)[0];
   host.innerHTML='<div class="filters" style="margin-top:6px"><label class="sub" for="ro-gf">General Foreman</label><select id="ro-gf">'+keys.map(k=>'<option value="'+esc(k)+'"'+(k===S.roGf?" selected":"")+">"+esc(roGfName(k))+" ("+rosters().filter(r=>r.gfKey===k).length+" rosters)</option>").join("")+'</select></div><div id="ro-adm-wk"></div>';
   host.querySelector("#ro-gf").onchange=e=>{S.roGf=e.target.value;roAdminSection(host);};
@@ -298,21 +300,21 @@ function roPayList(host,gfKey){if(!host)return;
   fill();const q=host.querySelector("#pl-q");if(q)q.oninput=()=>{f.q=q.value;fill();};}
 
 /* ---------- Jobs / Paysheets / Shutdowns tabs (everyone) ---------- */
-function renderJobsList(){const f=S.jlf||(S.jlf={q:"",st:"active",bill:""});const ss=sheets();
+function renderJobsList(){const f=S.jlf||(S.jlf={q:"",st:"active",bill:"",prog:""});const ss=sheets();const showProg=!myProg()&&progList().length>1;
   main.innerHTML='<section class="jobhead"><div><h1>Jobs</h1><div class="meta"><span>Search every job and open it</span></div></div></section>'+
     '<div class="filters"><input type="search" id="jl-q" placeholder="Search job, WO, PO, town, CM, pole #, street…" aria-label="Search jobs" value="'+esc(f.q)+'">'+
     '<select id="jl-st" aria-label="Status"><option value="active"'+(f.st==="active"?" selected":"")+'>Active</option><option value="archived"'+(f.st==="archived"?" selected":"")+'>Archived</option><option value=""'+(f.st===""?" selected":"")+">All</option></select>"+
-    '<select id="jl-bill" aria-label="Billing"><option value="">All billing types</option><option value="units"'+(f.bill==="units"?" selected":"")+'>Units</option><option value="te"'+(f.bill==="te"?" selected":"")+">T&amp;E</option><option value=\"roster\""+(f.bill==="roster"?" selected":"")+">Roster only</option></select><span class=\"count\" id=\"jl-c\"></span></div>"+
+    '<select id="jl-bill" aria-label="Billing"><option value="">All billing types</option><option value="units"'+(f.bill==="units"?" selected":"")+'>Units</option><option value="te"'+(f.bill==="te"?" selected":"")+">T&amp;E</option><option value=\"roster\""+(f.bill==="roster"?" selected":"")+">Roster only</option></select>"+(showProg?'<select id="jl-prog" aria-label="Customer program"><option value="">All programs</option>'+progList().map(p=>'<option value="'+esc(p.id)+'"'+(f.prog===p.id?" selected":"")+">"+esc(p.name)+"</option>").join("")+"</select>":"")+"<span class=\"count\" id=\"jl-c\"></span></div>"+
     '<div class="tablebox"><table><thead><tr><th class="nosort">Job</th><th class="nosort">Billing</th><th class="nosort">WO / PO</th><th class="nosort">CM</th>'+(role()==="crew"?"":'<th class="nosort">GF</th>')+'<th class="nosort num">Locations</th><th class="nosort">Remaining</th><th class="nosort">Shutdown</th></tr></thead><tbody id="jl-b"></tbody></table></div>';
   const fill=()=>{const q=f.q.trim().toLowerCase();
-    const L=jobs().filter(j=>!j.test&&(f.st===""||(f.st==="archived")===!!j.archived)&&(!f.bill||(f.bill||"units")===(j.billing==="te"||j.billing==="roster"?j.billing:"units"))&&
+    const L=jobs().filter(j=>!j.test&&(!f.prog||progOf(j)===f.prog)&&(f.st===""||(f.st==="archived")===!!j.archived)&&(!f.bill||(f.bill||"units")===(j.billing==="te"||j.billing==="roster"?j.billing:"units"))&&
       (!q||[j.name,j.wo,j.po,j.town,j.gf,j.customer,j.desc].concat((j.poles||[]).map(p=>p.esPole+" "+p.street+" "+(p.ticket||"")+" "+(p.woJob||""))).join(" ").toLowerCase().indexOf(q)>=0)).sort((a,b)=>a.name.localeCompare(b.name));
     document.getElementById("jl-c").textContent=L.length+" job"+(L.length===1?"":"s");
     const tb=document.getElementById("jl-b");
     tb.innerHTML=L.map(j=>{if(isRoJob(j)){const u=roJobUse(j);return'<tr tabindex="0" data-id="'+esc(j.id)+'"><td><div class="job-name">'+esc(j.name)+'</div><div class="sub">'+esc([j.customer,j.town].filter(Boolean).join(" · "))+(j.archived?' <span class="chip">Archived</span>':"")+'</div></td><td><span class="chip c-stage">Roster only</span></td><td class="mono sub">'+esc([j.wo?"WO "+j.wo:"",j.po?"PO "+j.po:""].filter(Boolean).join(" · "))+"</td><td>"+esc(j.gf||"")+"</td>"+(role()==="crew"?"":"<td>"+(gfAssignedNames(j).length?esc(gfAssignedNames(j).join(", ")):'<span class="sub">None</span>')+"</td>")+'<td class="mono num sub">—</td><td><span class="sub">Not tracked · '+esc(u.last?"last roster "+fmtD(u.last):"no rosters yet")+'</span></td><td><span class="sub">—</span></td></tr>';}const st=jobStats(j,ss);return'<tr tabindex="0" data-id="'+esc(j.id)+'"><td><div class="job-name">'+esc(j.name)+'</div><div class="sub">'+esc([j.customer,j.town].filter(Boolean).join(" · "))+(j.archived?' <span class="chip">Archived</span>':"")+"</div></td><td>"+(isTeJob(j)?'<span class="chip c-sch">T&amp;E</span>':"Units")+'</td><td class="mono sub">'+esc([j.wo?"WO "+j.wo:"",j.po?"PO "+j.po:""].filter(Boolean).join(" · "))+"</td><td>"+esc(j.gf||"")+"</td>"+(role()==="crew"?"":"<td>"+(gfAssignedNames(j).length?esc(gfAssignedNames(j).join(", ")):'<span class="sub">None</span>')+"</td>")+'<td class="mono num">'+st.locs+"</td><td><b>"+remN(st)+" remaining</b><div class=\"sub\">"+esc(remSub(st))+"</div></td><td>"+(st.shut?'<span class="chip c-bad">'+st.shut+" shutdown</span>"+(st.shutNext?'<div class="sub">next '+esc(fmtD(st.shutNext))+"</div>":""):'<span class="sub">—</span>')+"</td></tr>";}).join("")||
       '<tr><td colspan="8"><div class="empty"><b>'+(role()==="crew"&&!jobs().length?"No jobs assigned to you yet":"No jobs match")+"</b>"+(role()==="crew"&&!jobs().length?"Your Construction Manager or the office assigns jobs to you.":"")+"</div></td></tr>";
     bindRows(tb,id=>location.hash="job-"+id);};
-  fill();document.getElementById("jl-q").oninput=e=>{f.q=e.target.value;fill();};document.getElementById("jl-st").onchange=e=>{f.st=e.target.value;fill();};document.getElementById("jl-bill").onchange=e=>{f.bill=e.target.value;fill();};}
+  fill();document.getElementById("jl-q").oninput=e=>{f.q=e.target.value;fill();};document.getElementById("jl-st").onchange=e=>{f.st=e.target.value;fill();};document.getElementById("jl-bill").onchange=e=>{f.bill=e.target.value;fill();};const jp=document.getElementById("jl-prog");if(jp)jp.onchange=e=>{f.prog=e.target.value;fill();};}
 
 /* every saved pay sheet: built from daily rosters, or published from a T&E weekly timesheet */
 function paysheetRecs(){const crew=role()==="crew";const out=[];
