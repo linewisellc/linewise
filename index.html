@@ -1286,6 +1286,7 @@ function renderSheet(){
   const acts=[];
   if(isTe(d)){if(canPaySheet(d))acts.push('<button class="btn'+(role()==="crew"?" primary":"")+'" type="button" id="a-pay">'+(d.paySheet?"Pay sheet ✓":"Publish pay sheet")+"</button>");if(d.status!==ST.INV&&(can.setup()||canGfSign()))acts.push('<button class="btn" type="button" id="a-edit">Per diem, lodging &amp; subs</button>');}
   else if(can.editSheet(d))acts.push('<button class="btn" type="button" id="a-edit">'+(d.status===ST.STA?"Finish &amp; submit to CM":d.status===ST.RET&&role()==="crew"?"Fix &amp; resubmit":"Edit sheet")+"</button>");
+  if(isAdmin()&&!isTe(d)&&d.status!==ST.INV&&(d.lines||[]).length&&dupUnitSheets(d.jobId).some(x=>x.id!==d.id&&dupLocKey(x)===dupLocKey(d)&&x.status!==ST.INV))acts.push('<button class="btn" type="button" id="a-move">Move units to another sheet</button>');
   if(can.hold(d))acts.push('<button class="btn" type="button" id="a-hold">'+(d.hold&&d.hold.on?"Release hold":"Hold")+"</button>");
   if(can.gf(d))acts.push('<button class="btn danger" type="button" id="a-gfret">Return to field</button><button class="btn primary" type="button" id="a-gfok">CM sign &amp; approve</button>');
   if(can.bill(d))acts.push('<button class="btn danger" type="button" id="a-bret">Return</button><button class="btn primary" type="button" id="a-bok">Approve for invoice</button>');
@@ -1306,6 +1307,7 @@ function renderSheet(){
   const on=(sel,fn)=>{const b=document.getElementById(sel);if(b)b.onclick=fn;};
   const guard=want=>x=>{if(x.status!==want)throw new Error("This sheet was already moved to "+(ST_LABEL[x.status]||x.status)+" by someone else.");};
   on("a-edit",()=>isTe(d)?openTeExtras(id):openSheetForm(id));on("a-pay",()=>openPaySheet(id));on("a-paydl",()=>openPackage(d.paySheet.file,document.getElementById("a-paydl")));on("a-src",()=>openPackage(d.source,document.getElementById("a-src")));on("a-scan",()=>openPackage(d.scan,document.getElementById("a-scan")));
+  on("a-move",()=>openMoveUnits(Object.assign({id},d)));
   on("a-hold",()=>{const h=d.hold&&d.hold.on;confirmBox(h?"Release hold on "+d.no+"?":"Put "+d.no+" on hold?",h?"The sheet continues through approval.":"The sheet stays where it is but is flagged and can't be invoiced until the hold is released.",h?"Release hold":"Hold",async n=>{
     await commitDoc(id,x=>{x.hold=h?{on:false}:{on:true,note:n,by:S.me.name,at:new Date().toISOString()};},h?"Hold released"+(n?": "+n:""):"Put on hold: "+n);},{note:h?"Note":"Reason for hold",noteReq:!h});});
   on("a-gfok",()=>openGfSign([id]));
@@ -4037,8 +4039,20 @@ function openDupFix(j){const plan=dupPlan(j);if(!plan.length){toast("No duplicat
         (isReady(c.s)?"Sent back to Awaiting CM signature. ":"")+"Duplicate units removed — each unit counts once per location: "+c.rm.map(l=>unitInfo(l.key,pid).item+" × "+fmtN(l.qty)+" (kept on "+l.keptOn+")").join(", "),true);if(ok)n++;}
     closeOverlay();refresh();toast(n+" sheet"+(n===1?"":"s")+" trimmed. Each unit now counts once per location."+(skip.length?" Skipped (invoiced): "+skip.join(", "):""),8000);});}
 
+/* admin: move every unit on a sheet to another sheet at the same location (that sheet's units for the same unit are replaced); this sheet is left empty.
+   Either sheet that was Ready to bill goes back to Awaiting CM signature. */
+const resetToCm=x=>{if(isReady(x)){x.status=ST.SUB;x.gfAt="";x.gfBy="";x.gfSig=null;x.billAt="";x.billBy="";x.submittedAt=new Date().toISOString();}};
+async function moveUnits(src,tgt,why){const pid=sheetProg(src);const L=(src.lines||[]).map(l=>Object.assign({},l));const txt=L.map(l=>unitInfo(l.key,pid).item+" × "+fmtN(l.qty)).join(", ");
+  const ok1=await commitDoc(tgt.id,x=>{if(x.status===ST.INV)throw new Error((x.no||"That sheet")+" is invoiced.");const keep=(x.lines||[]).filter(l=>!L.some(m=>m.key===l.key));x.lines=keep.concat(L);if(!x.lines.length)return;resetToCm(x);},"Units moved here from "+src.no+(why?" ("+why+")":"")+": "+txt,true);
+  if(!ok1)return false;
+  return await commitDoc(src.id,x=>{if(x.status===ST.INV)throw new Error((x.no||"This sheet")+" is invoiced.");x.lines=[];resetToCm(x);},"Units moved to "+tgt.no+(why?" ("+why+")":"")+": "+txt,true);}
+function openMoveUnits(d){const others=dupUnitSheets(d.jobId).filter(x=>x.id!==d.id&&dupLocKey(x)===dupLocKey(d)&&x.status!==ST.INV).sort(dupOrder);if(!others.length)return;const pid=sheetProg(d);
+  const m=modal("Move units from "+d.no,'<p class="sub" style="margin:0">Every unit on '+esc(d.no)+" moves to the sheet you pick (replacing that sheet\u2019s line for the same unit). "+esc(d.no)+' is kept with no units. A sheet that was Ready to bill goes back to Awaiting CM signature.</p><p class="sub">'+esc((d.lines||[]).map(l=>unitInfo(l.key,pid).item+" × "+fmtN(l.qty)).join(", "))+'</p><label class="f" for="mv-to">Move to<select id="mv-to">'+others.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.no+" · "+fmtD(x.workDate)+" · "+(ST_LABEL[x.status]||x.status)+" · "+(x.lines||[]).length+" unit line(s)")+"</option>").join("")+"</select></label>",
+    '<button class="btn" type="button" data-x>Cancel</button><button class="btn primary" type="button" id="mv-go">Move units</button>');
+  m.querySelector("#mv-go").onclick=e=>busyRun(e.target,m,async()=>{if(!canSave())return;const t=others.find(x=>x.id===m.querySelector("#mv-to").value);if(await moveUnits(d,t,"")){closeOverlay();refresh();toast("Units moved to "+t.no+".");}});}
+
 initLogin();
-window.__wf={S,priceSheet,buildInvoice,priceTe,sheets,roCounts,roAggregate,roWeekDays,rosters,exportTemplate,rpBuild,jobs,unitMap};
+window.__wf={moveUnits,S,priceSheet,buildInvoice,priceTe,sheets,roCounts,roAggregate,roWeekDays,rosters,exportTemplate,rpBuild,jobs,unitMap};
 })();
 </script>
 </body>

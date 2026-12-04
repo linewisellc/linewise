@@ -516,6 +516,7 @@ function renderSheet(){
   const acts=[];
   if(isTe(d)){if(canPaySheet(d))acts.push('<button class="btn'+(role()==="crew"?" primary":"")+'" type="button" id="a-pay">'+(d.paySheet?"Pay sheet ✓":"Publish pay sheet")+"</button>");if(d.status!==ST.INV&&(can.setup()||canGfSign()))acts.push('<button class="btn" type="button" id="a-edit">Per diem, lodging &amp; subs</button>');}
   else if(can.editSheet(d))acts.push('<button class="btn" type="button" id="a-edit">'+(d.status===ST.STA?"Finish &amp; submit to CM":d.status===ST.RET&&role()==="crew"?"Fix &amp; resubmit":"Edit sheet")+"</button>");
+  if(isAdmin()&&!isTe(d)&&d.status!==ST.INV&&(d.lines||[]).length&&dupUnitSheets(d.jobId).some(x=>x.id!==d.id&&dupLocKey(x)===dupLocKey(d)&&x.status!==ST.INV))acts.push('<button class="btn" type="button" id="a-move">Move units to another sheet</button>');
   if(can.hold(d))acts.push('<button class="btn" type="button" id="a-hold">'+(d.hold&&d.hold.on?"Release hold":"Hold")+"</button>");
   if(can.gf(d))acts.push('<button class="btn danger" type="button" id="a-gfret">Return to field</button><button class="btn primary" type="button" id="a-gfok">CM sign &amp; approve</button>');
   if(can.bill(d))acts.push('<button class="btn danger" type="button" id="a-bret">Return</button><button class="btn primary" type="button" id="a-bok">Approve for invoice</button>');
@@ -536,6 +537,7 @@ function renderSheet(){
   const on=(sel,fn)=>{const b=document.getElementById(sel);if(b)b.onclick=fn;};
   const guard=want=>x=>{if(x.status!==want)throw new Error("This sheet was already moved to "+(ST_LABEL[x.status]||x.status)+" by someone else.");};
   on("a-edit",()=>isTe(d)?openTeExtras(id):openSheetForm(id));on("a-pay",()=>openPaySheet(id));on("a-paydl",()=>openPackage(d.paySheet.file,document.getElementById("a-paydl")));on("a-src",()=>openPackage(d.source,document.getElementById("a-src")));on("a-scan",()=>openPackage(d.scan,document.getElementById("a-scan")));
+  on("a-move",()=>openMoveUnits(Object.assign({id},d)));
   on("a-hold",()=>{const h=d.hold&&d.hold.on;confirmBox(h?"Release hold on "+d.no+"?":"Put "+d.no+" on hold?",h?"The sheet continues through approval.":"The sheet stays where it is but is flagged and can't be invoiced until the hold is released.",h?"Release hold":"Hold",async n=>{
     await commitDoc(id,x=>{x.hold=h?{on:false}:{on:true,note:n,by:S.me.name,at:new Date().toISOString()};},h?"Hold released"+(n?": "+n:""):"Put on hold: "+n);},{note:h?"Note":"Reason for hold",noteReq:!h});});
   on("a-gfok",()=>openGfSign([id]));
@@ -1585,5 +1587,5 @@ function printInvoice(i){
 }
 
 initLogin();
-window.__wf={S,priceSheet,buildInvoice,priceTe,sheets,roCounts,roAggregate,roWeekDays,rosters,exportTemplate,rpBuild,jobs,unitMap};
+window.__wf={moveUnits,S,priceSheet,buildInvoice,priceTe,sheets,roCounts,roAggregate,roWeekDays,rosters,exportTemplate,rpBuild,jobs,unitMap};
 })();
