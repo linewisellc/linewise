@@ -779,7 +779,9 @@ const isReady=d=>d.status===ST.OK||d.status===ST.GF;
 const shOnHold=s=>!!(s.hold&&s.hold.on);
 const locHeldSheets=(jobId,poleId,poleText)=>sheets().filter(x=>x.jobId===jobId&&!isTe(x)&&(poleId?x.poleId===poleId:(!x.poleId&&String(x.poleText||"").trim().toLowerCase()===String(poleText||"").trim().toLowerCase()))&&(x.status===ST.RET||shOnHold(x)));
 const locBlocked=s=>!isTe(s)&&(s.poleId||String(s.poleText||"").trim())?locHeldSheets(s.jobId,s.poleId,s.poleText).length>0:(s.status===ST.RET||shOnHold(s));
-const billable=s=>isReady(s)&&!locBlocked(s);
+/* never bill a unit twice at one location: a sheet whose location already has the same unit on an invoiced sheet can't be invoiced */
+const billedTwice=s=>!isTe(s)&&(s.lines||[]).some(l=>sheets().some(x=>x.id!==s.id&&x.status===ST.INV&&x.jobId===s.jobId&&(s.poleId?x.poleId===s.poleId:(!x.poleId&&String(x.poleText||"").trim().toLowerCase()===String(s.poleText||"").trim().toLowerCase()))&&(x.lines||[]).some(m=>m.key===l.key)));
+const billable=s=>isReady(s)&&!locBlocked(s)&&!billedTwice(s);
 const ST_CHIP={started:"c-req",submitted:"c-sch",returned:"c-bad",gf_approved:"c-done",approved:"c-done",invoiced:"c-stage"};
 const ST_ORDER=[ST.SUB,ST.RET,ST.STA,ST.GF,ST.OK,ST.INV];
 const ROLES={admin:"Admin",approver:"Billing approver",gf:"Construction Manager",crew:"General Foreman",viewer:"Viewer"};
@@ -2258,7 +2260,7 @@ function openInvoiceForm(presetJob){
     if(b.kind==="te"){const tdoc={kind:"te",no,date,jobId:j.id,jobName:j.name,customer:j.customer||(r&&r.customer)||"",terms:(r&&r.terms)||"",po:m.querySelector("#if-po").value.trim(),period:m.querySelector("#if-per").value.trim(),pkg:m.querySelector("#if-pkg").value.trim(),
         sheetIds:sel.map(s=>s.id),days:b.days,summary:b.summary,labor:b.labor,equipment:b.equipment,poles:[],total:b.total,status:"Draft",from:(r&&r.from)||[]};
       const tid=await createDoc("invoice",tdoc,"T&E invoice built: "+b.days.length+" day(s) · total "+money(b.total));if(!tid)return;const tf=[];
-      for(const s of sel){const ok=await commitDoc(s.id,x=>{if(!isReady(x))throw new Error(x.no+" is no longer ready to bill.");if(locBlocked(Object.assign({id:s.id},x)))throw new Error(x.no+"\u2019s location has a sheet on hold or returned to the field.");x.status=ST.INV;x.invoiceId=tid;x.invoiceNo=no;},"Added to invoice "+no,true);if(!ok)tf.push(s.no);}
+      for(const s of sel){const ok=await commitDoc(s.id,x=>{if(!isReady(x))throw new Error(x.no+" is no longer ready to bill.");if(locBlocked(Object.assign({id:s.id},x)))throw new Error(x.no+"\u2019s location has a sheet on hold or returned to the field.");if(billedTwice(Object.assign({id:s.id},x)))throw new Error(x.no+" has a unit already invoiced at this location.");x.status=ST.INV;x.invoiceId=tid;x.invoiceNo=no;},"Added to invoice "+no,true);if(!ok)tf.push(s.no);}
       closeOverlay();location.hash="inv-"+tid;if(tf.length)toast("Invoice created, but these timesheets could not be marked invoiced: "+tf.join(", ")+". Check them.",12000);else toast("Invoice "+no+" created");return;}
     b.poles.forEach(p=>{p.billBy=S.me.name;p.billDate=fmtD(date);});
     const doc={no,date,jobId:j.id,jobName:j.name,customer:j.customer||(r&&r.customer)||"",terms:(r&&r.terms)||"",po:m.querySelector("#if-po").value.trim(),period:m.querySelector("#if-per").value.trim(),pkg:m.querySelector("#if-pkg").value.trim(),
@@ -2266,7 +2268,7 @@ function openInvoiceForm(presetJob){
     const iid=await createDoc("invoice",doc,"Invoice built: "+b.poles.length+" pole(s) from "+sel.length+" sheet(s) · total "+money(b.total));
     if(!iid)return;
     const failed=[];
-    for(const s of sel){const ok=await commitDoc(s.id,x=>{if(!isReady(x))throw new Error(x.no+" is no longer ready to bill.");if(locBlocked(Object.assign({id:s.id},x)))throw new Error(x.no+"\u2019s location has a sheet on hold or returned to the field.");x.status=ST.INV;x.invoiceId=iid;x.invoiceNo=no;},"Added to invoice "+no,true);if(!ok)failed.push(s.no);}
+    for(const s of sel){const ok=await commitDoc(s.id,x=>{if(!isReady(x))throw new Error(x.no+" is no longer ready to bill.");if(locBlocked(Object.assign({id:s.id},x)))throw new Error(x.no+"\u2019s location has a sheet on hold or returned to the field.");if(billedTwice(Object.assign({id:s.id},x)))throw new Error(x.no+" has a unit already invoiced at this location.");x.status=ST.INV;x.invoiceId=iid;x.invoiceNo=no;},"Added to invoice "+no,true);if(!ok)failed.push(s.no);}
     closeOverlay();location.hash="inv-"+iid;
     if(failed.length)toast("Invoice created, but these sheets could not be marked invoiced: "+failed.join(", ")+". Check them.",12000);else toast("Invoice "+no+" created");
   });
