@@ -1,8 +1,8 @@
 (function(){
 "use strict";
 /* ---------- constants ---------- */
-const ST={STA:"started",SUB:"submitted",RET:"returned",GF:"gf_approved",OK:"approved",INV:"invoiced"};
-const ST_LABEL={started:"Started — not complete",submitted:"Awaiting CM signature",returned:"Returned to field",gf_approved:"Ready to bill",approved:"Ready to bill",invoiced:"Invoiced"};
+const ST={STA:"started",SUB:"submitted",RET:"returned",GF:"gf_approved",OK:"approved",INV:"invoiced",DUP:"duplicate"};
+const ST_LABEL={started:"Started — not complete",submitted:"Awaiting CM signature",returned:"Returned to field",gf_approved:"Ready to bill",approved:"Ready to bill",invoiced:"Invoiced",duplicate:"Entered twice"};
 /* GF signature moves a sheet straight to Ready to bill; gf_approved is kept only for sheets approved under the old two-step flow */
 const isReady=d=>d.status===ST.OK||d.status===ST.GF;
 /* a location with a sheet on hold or returned to the field stays In progress: not complete, and none of its sheets go on an invoice */
@@ -12,7 +12,7 @@ const locBlocked=s=>!isTe(s)&&(s.poleId||String(s.poleText||"").trim())?locHeldS
 /* never bill a unit twice at one location: a sheet whose location already has the same unit on an invoiced sheet can't be invoiced */
 const billedTwice=s=>!isTe(s)&&(s.lines||[]).some(l=>sheets().some(x=>x.id!==s.id&&x.status===ST.INV&&x.jobId===s.jobId&&(s.poleId?x.poleId===s.poleId:(!x.poleId&&String(x.poleText||"").trim().toLowerCase()===String(s.poleText||"").trim().toLowerCase()))&&(x.lines||[]).some(m=>m.key===l.key)));
 const billable=s=>isReady(s)&&!locBlocked(s)&&!billedTwice(s);
-const ST_CHIP={started:"c-req",submitted:"c-sch",returned:"c-bad",gf_approved:"c-done",approved:"c-done",invoiced:"c-stage"};
+const ST_CHIP={started:"c-req",submitted:"c-sch",returned:"c-bad",gf_approved:"c-done",approved:"c-done",invoiced:"c-stage",duplicate:"c-stage"};
 const ST_ORDER=[ST.SUB,ST.RET,ST.STA,ST.GF,ST.OK,ST.INV];
 const ROLES={admin:"Admin",approver:"Billing approver",gf:"Construction Manager",crew:"General Foreman",viewer:"Viewer"};
 /* internal role keys are unchanged so existing logins keep working: crew = General Foreman (fills out sheets), gf = Construction Manager (signs off) */
@@ -485,7 +485,7 @@ function renderSheets(){
   q.oninput=()=>{S.f.q=q.value;fill();};st.onchange=()=>{S.f.status=st.value;fill();};jb.onchange=()=>{S.f.job=jb.value;fill();};
   function fill(){
     const qq=S.f.q.trim().toLowerCase();
-    const rows=all.filter(s=>{if(S.f.status==="open"){if(s.status===ST.INV)return false;}else if(S.f.status==="hold"){if(!(s.hold&&s.hold.on))return false;}else if(S.f.status===ST.OK){if(!isReady(s))return false;}else if(S.f.status&&s.status!==S.f.status)return false;
+    const rows=all.filter(s=>{if(S.f.status==="open"){if(s.status===ST.INV||s.status===ST.DUP)return false;}else if(S.f.status==="hold"){if(!(s.hold&&s.hold.on))return false;}else if(S.f.status===ST.OK){if(!isReady(s))return false;}else if(S.f.status&&s.status!==S.f.status)return false;
       if(S.f.job&&s.jobId!==S.f.job)return false;
       if(qq){const j=jobById(s.jobId);const hay=[s.no,j&&j.name,sheetPoleText(s),s.crew,s.wo,s.fwo].join(" ").toLowerCase();if(hay.indexOf(qq)<0)return false;}
       return true;}).sort((a,b)=>ST_ORDER.indexOf(a.status)-ST_ORDER.indexOf(b.status)||String(b.workDate).localeCompare(String(a.workDate))||String(b.no).localeCompare(String(a.no)));
@@ -526,8 +526,9 @@ function renderSheet(){
   if(d.status===ST.INV&&d.invoiceId&&can.seeInvoices())acts.push('<a class="btn" href="#inv-'+esc(d.invoiceId)+'">Open invoice '+esc(d.invoiceNo||"")+"</a>");
   const ret=d.status===ST.RET&&d.returnNote?'<div class="banner bad"><b>Returned by '+esc(d.returnedBy||"")+":</b> "+esc(d.returnNote)+"</div>":"";
   const staB=d.status===ST.STA?'<div class="banner"><b>Started — not complete.</b> Saved by '+esc(d.createdBy||"")+(d.poleSetDate?" · pole set "+esc(fmtD(d.poleSetDate)):"")+'. It has not gone to the CM and won\'t be billed. When the location is finished, use \u201cFinish &amp; submit to CM\u201d to add the remaining units and send it.</div>':"";
+  const dupNote=d.status===ST.DUP?'<div class="banner">Entered twice: this location\u2019s units are on '+esc(d.dupOf||"another sheet")+". This sheet needs no CM signature and is never billed.</div>":"";
   const hold=d.hold&&d.hold.on?'<div class="banner"><b>On hold — '+esc(d.hold.by)+":</b> "+esc(d.hold.note)+"</div>":"";
-  main.innerHTML=(role()==="crew"?'<a class="back" href="#sheets">← Overview</a>':j?'<a class="back" href="#job-'+esc(j.id)+'">← '+esc(j.name)+'</a>':'<a class="back" href="#overview">← Overview</a>')+ret+staB+hold+
+  main.innerHTML=(role()==="crew"?'<a class="back" href="#sheets">← Overview</a>':j?'<a class="back" href="#job-'+esc(j.id)+'">← '+esc(j.name)+'</a>':'<a class="back" href="#overview">← Overview</a>')+ret+staB+dupNote+hold+
     '<section class="jobhead"><div><h1>'+(isTe(d)?"T&amp;E timesheet ":"Unit sheet ")+esc(d.no)+'</h1><div class="meta">'+stChip(d)+"<span>"+esc(j?j.name:"(job removed)")+"</span><span>"+esc(fmtD(d.workDate))+'</span></div></div><div class="acts">'+acts.join("")+"</div></section>"+
     '<section class="details">'+(isTe(d)?teDetailsHtml(d)+"</section>"+teBodyHtml(d)+'<h2 class="sec">History</h2>'+histHtml(d):dl("Date",d.workDate?esc(fmtD(d.workDate)):'<span class="chip c-req">Not filled in yet</span>')+dl("Crew / lead",String(d.crew||"").trim()?esc(d.crew):'<span class="chip c-req">Not filled in yet</span>')+dl("AWC",esc(d.awc))+dl("Work order #",esc(d.wo))+dl("FWO #",esc(d.fwo))+dl("Pole set?",esc(d.poleSet==="yes"?"Yes":d.poleSet==="no"?"No":""))+(d.poleSetDate?dl("Pole set date",esc(fmtD(d.poleSetDate))):"")+
       dl("Pole # / location",esc(p?p.esPole+" — "+p.street+", "+p.town:(d.poleText?d.poleText+" (not on packet list)":"")),true)+
@@ -766,7 +767,7 @@ function drawUbl(){
 /* ---------- location shutdown (on hold for a shutdown / scheduled day) ---------- */
 const sdOn=p=>!!(p&&p.shutdown&&p.shutdown.on);
 const canShutdown=j=>W()&&["admin","gf","crew"].includes(role())&&!(j&&j.archived);
-function locDone(j,p,mine){if(isTeJob(j))return!!p.teDone;const sh=mine.filter(s=>s.poleId===p.id);if(sh.some(s=>s.status===ST.RET||shOnHold(s)))return false;if(p.completed)return true;return!!(sh.length&&sh.every(s=>isReady(s)||s.status===ST.INV));}
+function locDone(j,p,mine){if(isTeJob(j))return!!p.teDone;const sh=mine.filter(s=>s.poleId===p.id&&s.status!==ST.DUP);if(sh.some(s=>s.status===ST.RET||shOnHold(s)))return false;if(p.completed)return true;return!!(sh.length&&sh.every(s=>isReady(s)||s.status===ST.INV));}
 function progPct(st){const a=st.locs?Math.round(st.doneLocs/st.locs*100):0;const den=st.locs-st.shut;const b=den>0?Math.round(st.doneLocs/den*100):(st.locs?100:0);return{a,b};}
 const remN=st=>Math.max(0,st.locs-st.doneLocs);
 function remSub(st){return"of "+st.locs+" · "+st.doneLocs+" done"+(st.shut?" · "+st.shut+" on shutdown, "+Math.max(0,remN(st)-st.shut)+" workable":"");}
@@ -784,7 +785,7 @@ function workSt(j,p,sh){sh=sh||sheets().filter(s=>s.jobId===j.id&&s.poleId===p.i
   const ev=[p.completedAt||(p.completed?p.completed+"T23:59:59Z":""),p.teDone&&p.teDone.at||""].concat(sh.filter(s=>s.status!==ST.STA).map(s=>s.submittedAt||s.createdAt||"")).filter(Boolean).sort().pop()||"";
   const man=p.work&&p.work.st&&(!ev||String(p.work.at)>=ev);
   if(!te){const bl=sh.filter(s=>s.status===ST.RET||shOnHold(s));if(bl.length){const r=bl.some(s=>s.status===ST.RET);return{k:"started",lab:"In progress",chip:"c-req",sub:(r?"Returned to field":"On hold")+" · "+bl.map(s=>s.no).join(", "),blocked:true};}}
-  if(!man&&(te?p.teDone:(p.completed||sh.some(s=>s.status!==ST.STA))))return{k:"done",lab:"Complete",chip:"c-done",sub:te?(p.teDone?fmtD(p.teDone.at):""):(p.completed?fmtD(p.completed):"Sheet submitted")};
+  if(!man&&(te?p.teDone:(p.completed||sh.some(s=>s.status!==ST.STA&&s.status!==ST.DUP))))return{k:"done",lab:"Complete",chip:"c-done",sub:te?(p.teDone?fmtD(p.teDone.at):""):(p.completed?fmtD(p.completed):"Sheet submitted")};
   const sta=sh.filter(s=>s.status===ST.STA);const psd=sta.map(s=>s.poleSetDate).filter(Boolean).sort()[0]||"";
   if(man)return p.work.st==="started"?{k:"started",lab:"Started",chip:"c-req",sub:psd?"Pole set "+fmtD(psd):"Set by "+p.work.by,manual:true}:{k:"none",lab:"Not started",chip:"c-stage",sub:"Set by "+p.work.by,manual:true};
   if(sta.length)return{k:"started",lab:"Started",chip:"c-req",sub:psd?"Pole set "+fmtD(psd):sta.length+" saved sheet"+(sta.length===1?"":"s")};
@@ -857,7 +858,7 @@ function renderOverview(){
     hudHtml()+
     '<h2 class="sec">'+(crew?"My unit sheets":"Workflow")+'</h2><section class="tiles">'+
     tq("Awaiting CM signature",cnt(ST.SUB),"Sheets to review",ST.SUB)+tq("Returned to field",cnt(ST.RET),"Sent back for fixes",ST.RET,cnt(ST.RET)>0)+
-    tq("Ready to bill",cnt(ST.OK)+cnt(ST.GF),"Signed by the CM",ST.OK)+tq("All open sheets",ss.filter(s=>s.status!==ST.INV).length,"Not yet invoiced","open")+"</section>"+
+    tq("Ready to bill",cnt(ST.OK)+cnt(ST.GF),"Signed by the CM",ST.OK)+tq("All open sheets",ss.filter(s=>s.status!==ST.INV&&s.status!==ST.DUP).length,"Not yet invoiced","open")+"</section>"+
     '<div class="row-inline" style="justify-content:space-between;align-items:center"><h2 class="sec" style="margin:6px 0 0">Jobs</h2>'+(all.some(j=>j.archived)?'<label class="sub" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="ov-closed"'+(showClosed?" checked":"")+"> Show closed jobs</label>":"")+"</div>"+
     '<div class="tablebox"><table><thead><tr><th class="nosort">Job</th><th class="nosort">Customer</th><th class="nosort">PO</th><th class="nosort">Locations</th><th class="nosort">Remaining</th><th class="nosort">Awaiting CM</th><th class="nosort">Awaiting billing</th><th class="nosort">Ready to invoice</th>'+(can.seePrice()?'<th class="nosort num">Approved $</th>':"")+'<th class="nosort">Status</th></tr></thead><tbody id="ov-jobs"></tbody></table></div>';
   const tb=document.getElementById("ov-jobs");
@@ -1595,5 +1596,5 @@ function printInvoice(i){
 }
 
 initLogin();
-window.__wf={moveUnits,S,priceSheet,buildInvoice,priceTe,sheets,roCounts,roAggregate,roWeekDays,rosters,exportTemplate,rpBuild,jobs,unitMap};
+window.__wf={markDup,moveUnits,S,priceSheet,buildInvoice,priceTe,sheets,roCounts,roAggregate,roWeekDays,rosters,exportTemplate,rpBuild,jobs,unitMap};
 })();

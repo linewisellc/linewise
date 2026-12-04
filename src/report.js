@@ -20,7 +20,7 @@ function rpSheetGf(s,gf){const p=rpProf()[s.createdByKey];if(p&&p.role==="crew")
 function rpBuild(f){const inR=d=>!!d&&d>=f.from&&d<=f.to;const priced=can.seePrice();
   const js=jobs().filter(j=>!j.test&&(!f.prog||progOf(j)===f.prog)&&(!f.job||j.id===f.job));const jIds=new Set(js.map(j=>j.id));
   /* unit sheets by work date (any stage) */
-  const sh=sheets().filter(s=>!isTe(s)&&jIds.has(s.jobId)&&inR(rpDay8(s.workDate))&&(!f.gf||rpSheetGf(s,f.gf))).sort((a,b)=>rpDay8(a.workDate).localeCompare(rpDay8(b.workDate))||String(a.no).localeCompare(String(b.no)));
+  const sh=sheets().filter(s=>!isTe(s)&&s.status!==ST.DUP&&jIds.has(s.jobId)&&inR(rpDay8(s.workDate))&&(!f.gf||rpSheetGf(s,f.gf))).sort((a,b)=>rpDay8(a.workDate).localeCompare(rpDay8(b.workDate))||String(a.no).localeCompare(String(b.no)));
   const shRows=sh.map(s=>{const pr=priced?priceSheet(s):null;const j=jobById(s.jobId);
     return{s,j,date:rpDay8(s.workDate),loc:sheetPoleText(s),units:unitsText(s),pr,total:pr?pr.total:null,incomplete:!!(pr&&pr.total==null&&(s.lines||[]).length)};});
   /* units summed per job + unit */

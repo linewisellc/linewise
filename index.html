@@ -771,8 +771,8 @@ if(typeof module!=="undefined")module.exports=PKG;
 (function(){
 "use strict";
 /* ---------- constants ---------- */
-const ST={STA:"started",SUB:"submitted",RET:"returned",GF:"gf_approved",OK:"approved",INV:"invoiced"};
-const ST_LABEL={started:"Started — not complete",submitted:"Awaiting CM signature",returned:"Returned to field",gf_approved:"Ready to bill",approved:"Ready to bill",invoiced:"Invoiced"};
+const ST={STA:"started",SUB:"submitted",RET:"returned",GF:"gf_approved",OK:"approved",INV:"invoiced",DUP:"duplicate"};
+const ST_LABEL={started:"Started — not complete",submitted:"Awaiting CM signature",returned:"Returned to field",gf_approved:"Ready to bill",approved:"Ready to bill",invoiced:"Invoiced",duplicate:"Entered twice"};
 /* GF signature moves a sheet straight to Ready to bill; gf_approved is kept only for sheets approved under the old two-step flow */
 const isReady=d=>d.status===ST.OK||d.status===ST.GF;
 /* a location with a sheet on hold or returned to the field stays In progress: not complete, and none of its sheets go on an invoice */
@@ -782,7 +782,7 @@ const locBlocked=s=>!isTe(s)&&(s.poleId||String(s.poleText||"").trim())?locHeldS
 /* never bill a unit twice at one location: a sheet whose location already has the same unit on an invoiced sheet can't be invoiced */
 const billedTwice=s=>!isTe(s)&&(s.lines||[]).some(l=>sheets().some(x=>x.id!==s.id&&x.status===ST.INV&&x.jobId===s.jobId&&(s.poleId?x.poleId===s.poleId:(!x.poleId&&String(x.poleText||"").trim().toLowerCase()===String(s.poleText||"").trim().toLowerCase()))&&(x.lines||[]).some(m=>m.key===l.key)));
 const billable=s=>isReady(s)&&!locBlocked(s)&&!billedTwice(s);
-const ST_CHIP={started:"c-req",submitted:"c-sch",returned:"c-bad",gf_approved:"c-done",approved:"c-done",invoiced:"c-stage"};
+const ST_CHIP={started:"c-req",submitted:"c-sch",returned:"c-bad",gf_approved:"c-done",approved:"c-done",invoiced:"c-stage",duplicate:"c-stage"};
 const ST_ORDER=[ST.SUB,ST.RET,ST.STA,ST.GF,ST.OK,ST.INV];
 const ROLES={admin:"Admin",approver:"Billing approver",gf:"Construction Manager",crew:"General Foreman",viewer:"Viewer"};
 /* internal role keys are unchanged so existing logins keep working: crew = General Foreman (fills out sheets), gf = Construction Manager (signs off) */
@@ -1255,7 +1255,7 @@ function renderSheets(){
   q.oninput=()=>{S.f.q=q.value;fill();};st.onchange=()=>{S.f.status=st.value;fill();};jb.onchange=()=>{S.f.job=jb.value;fill();};
   function fill(){
     const qq=S.f.q.trim().toLowerCase();
-    const rows=all.filter(s=>{if(S.f.status==="open"){if(s.status===ST.INV)return false;}else if(S.f.status==="hold"){if(!(s.hold&&s.hold.on))return false;}else if(S.f.status===ST.OK){if(!isReady(s))return false;}else if(S.f.status&&s.status!==S.f.status)return false;
+    const rows=all.filter(s=>{if(S.f.status==="open"){if(s.status===ST.INV||s.status===ST.DUP)return false;}else if(S.f.status==="hold"){if(!(s.hold&&s.hold.on))return false;}else if(S.f.status===ST.OK){if(!isReady(s))return false;}else if(S.f.status&&s.status!==S.f.status)return false;
       if(S.f.job&&s.jobId!==S.f.job)return false;
       if(qq){const j=jobById(s.jobId);const hay=[s.no,j&&j.name,sheetPoleText(s),s.crew,s.wo,s.fwo].join(" ").toLowerCase();if(hay.indexOf(qq)<0)return false;}
       return true;}).sort((a,b)=>ST_ORDER.indexOf(a.status)-ST_ORDER.indexOf(b.status)||String(b.workDate).localeCompare(String(a.workDate))||String(b.no).localeCompare(String(a.no)));
@@ -1296,8 +1296,9 @@ function renderSheet(){
   if(d.status===ST.INV&&d.invoiceId&&can.seeInvoices())acts.push('<a class="btn" href="#inv-'+esc(d.invoiceId)+'">Open invoice '+esc(d.invoiceNo||"")+"</a>");
   const ret=d.status===ST.RET&&d.returnNote?'<div class="banner bad"><b>Returned by '+esc(d.returnedBy||"")+":</b> "+esc(d.returnNote)+"</div>":"";
   const staB=d.status===ST.STA?'<div class="banner"><b>Started — not complete.</b> Saved by '+esc(d.createdBy||"")+(d.poleSetDate?" · pole set "+esc(fmtD(d.poleSetDate)):"")+'. It has not gone to the CM and won\'t be billed. When the location is finished, use \u201cFinish &amp; submit to CM\u201d to add the remaining units and send it.</div>':"";
+  const dupNote=d.status===ST.DUP?'<div class="banner">Entered twice: this location\u2019s units are on '+esc(d.dupOf||"another sheet")+". This sheet needs no CM signature and is never billed.</div>":"";
   const hold=d.hold&&d.hold.on?'<div class="banner"><b>On hold — '+esc(d.hold.by)+":</b> "+esc(d.hold.note)+"</div>":"";
-  main.innerHTML=(role()==="crew"?'<a class="back" href="#sheets">← Overview</a>':j?'<a class="back" href="#job-'+esc(j.id)+'">← '+esc(j.name)+'</a>':'<a class="back" href="#overview">← Overview</a>')+ret+staB+hold+
+  main.innerHTML=(role()==="crew"?'<a class="back" href="#sheets">← Overview</a>':j?'<a class="back" href="#job-'+esc(j.id)+'">← '+esc(j.name)+'</a>':'<a class="back" href="#overview">← Overview</a>')+ret+staB+dupNote+hold+
     '<section class="jobhead"><div><h1>'+(isTe(d)?"T&amp;E timesheet ":"Unit sheet ")+esc(d.no)+'</h1><div class="meta">'+stChip(d)+"<span>"+esc(j?j.name:"(job removed)")+"</span><span>"+esc(fmtD(d.workDate))+'</span></div></div><div class="acts">'+acts.join("")+"</div></section>"+
     '<section class="details">'+(isTe(d)?teDetailsHtml(d)+"</section>"+teBodyHtml(d)+'<h2 class="sec">History</h2>'+histHtml(d):dl("Date",d.workDate?esc(fmtD(d.workDate)):'<span class="chip c-req">Not filled in yet</span>')+dl("Crew / lead",String(d.crew||"").trim()?esc(d.crew):'<span class="chip c-req">Not filled in yet</span>')+dl("AWC",esc(d.awc))+dl("Work order #",esc(d.wo))+dl("FWO #",esc(d.fwo))+dl("Pole set?",esc(d.poleSet==="yes"?"Yes":d.poleSet==="no"?"No":""))+(d.poleSetDate?dl("Pole set date",esc(fmtD(d.poleSetDate))):"")+
       dl("Pole # / location",esc(p?p.esPole+" — "+p.street+", "+p.town:(d.poleText?d.poleText+" (not on packet list)":"")),true)+
@@ -1536,7 +1537,7 @@ function drawUbl(){
 /* ---------- location shutdown (on hold for a shutdown / scheduled day) ---------- */
 const sdOn=p=>!!(p&&p.shutdown&&p.shutdown.on);
 const canShutdown=j=>W()&&["admin","gf","crew"].includes(role())&&!(j&&j.archived);
-function locDone(j,p,mine){if(isTeJob(j))return!!p.teDone;const sh=mine.filter(s=>s.poleId===p.id);if(sh.some(s=>s.status===ST.RET||shOnHold(s)))return false;if(p.completed)return true;return!!(sh.length&&sh.every(s=>isReady(s)||s.status===ST.INV));}
+function locDone(j,p,mine){if(isTeJob(j))return!!p.teDone;const sh=mine.filter(s=>s.poleId===p.id&&s.status!==ST.DUP);if(sh.some(s=>s.status===ST.RET||shOnHold(s)))return false;if(p.completed)return true;return!!(sh.length&&sh.every(s=>isReady(s)||s.status===ST.INV));}
 function progPct(st){const a=st.locs?Math.round(st.doneLocs/st.locs*100):0;const den=st.locs-st.shut;const b=den>0?Math.round(st.doneLocs/den*100):(st.locs?100:0);return{a,b};}
 const remN=st=>Math.max(0,st.locs-st.doneLocs);
 function remSub(st){return"of "+st.locs+" · "+st.doneLocs+" done"+(st.shut?" · "+st.shut+" on shutdown, "+Math.max(0,remN(st)-st.shut)+" workable":"");}
@@ -1554,7 +1555,7 @@ function workSt(j,p,sh){sh=sh||sheets().filter(s=>s.jobId===j.id&&s.poleId===p.i
   const ev=[p.completedAt||(p.completed?p.completed+"T23:59:59Z":""),p.teDone&&p.teDone.at||""].concat(sh.filter(s=>s.status!==ST.STA).map(s=>s.submittedAt||s.createdAt||"")).filter(Boolean).sort().pop()||"";
   const man=p.work&&p.work.st&&(!ev||String(p.work.at)>=ev);
   if(!te){const bl=sh.filter(s=>s.status===ST.RET||shOnHold(s));if(bl.length){const r=bl.some(s=>s.status===ST.RET);return{k:"started",lab:"In progress",chip:"c-req",sub:(r?"Returned to field":"On hold")+" · "+bl.map(s=>s.no).join(", "),blocked:true};}}
-  if(!man&&(te?p.teDone:(p.completed||sh.some(s=>s.status!==ST.STA))))return{k:"done",lab:"Complete",chip:"c-done",sub:te?(p.teDone?fmtD(p.teDone.at):""):(p.completed?fmtD(p.completed):"Sheet submitted")};
+  if(!man&&(te?p.teDone:(p.completed||sh.some(s=>s.status!==ST.STA&&s.status!==ST.DUP))))return{k:"done",lab:"Complete",chip:"c-done",sub:te?(p.teDone?fmtD(p.teDone.at):""):(p.completed?fmtD(p.completed):"Sheet submitted")};
   const sta=sh.filter(s=>s.status===ST.STA);const psd=sta.map(s=>s.poleSetDate).filter(Boolean).sort()[0]||"";
   if(man)return p.work.st==="started"?{k:"started",lab:"Started",chip:"c-req",sub:psd?"Pole set "+fmtD(psd):"Set by "+p.work.by,manual:true}:{k:"none",lab:"Not started",chip:"c-stage",sub:"Set by "+p.work.by,manual:true};
   if(sta.length)return{k:"started",lab:"Started",chip:"c-req",sub:psd?"Pole set "+fmtD(psd):sta.length+" saved sheet"+(sta.length===1?"":"s")};
@@ -1627,7 +1628,7 @@ function renderOverview(){
     hudHtml()+
     '<h2 class="sec">'+(crew?"My unit sheets":"Workflow")+'</h2><section class="tiles">'+
     tq("Awaiting CM signature",cnt(ST.SUB),"Sheets to review",ST.SUB)+tq("Returned to field",cnt(ST.RET),"Sent back for fixes",ST.RET,cnt(ST.RET)>0)+
-    tq("Ready to bill",cnt(ST.OK)+cnt(ST.GF),"Signed by the CM",ST.OK)+tq("All open sheets",ss.filter(s=>s.status!==ST.INV).length,"Not yet invoiced","open")+"</section>"+
+    tq("Ready to bill",cnt(ST.OK)+cnt(ST.GF),"Signed by the CM",ST.OK)+tq("All open sheets",ss.filter(s=>s.status!==ST.INV&&s.status!==ST.DUP).length,"Not yet invoiced","open")+"</section>"+
     '<div class="row-inline" style="justify-content:space-between;align-items:center"><h2 class="sec" style="margin:6px 0 0">Jobs</h2>'+(all.some(j=>j.archived)?'<label class="sub" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="ov-closed"'+(showClosed?" checked":"")+"> Show closed jobs</label>":"")+"</div>"+
     '<div class="tablebox"><table><thead><tr><th class="nosort">Job</th><th class="nosort">Customer</th><th class="nosort">PO</th><th class="nosort">Locations</th><th class="nosort">Remaining</th><th class="nosort">Awaiting CM</th><th class="nosort">Awaiting billing</th><th class="nosort">Ready to invoice</th>'+(can.seePrice()?'<th class="nosort num">Approved $</th>':"")+'<th class="nosort">Status</th></tr></thead><tbody id="ov-jobs"></tbody></table></div>';
   const tb=document.getElementById("ov-jobs");
@@ -3825,7 +3826,7 @@ function rpSheetGf(s,gf){const p=rpProf()[s.createdByKey];if(p&&p.role==="crew")
 function rpBuild(f){const inR=d=>!!d&&d>=f.from&&d<=f.to;const priced=can.seePrice();
   const js=jobs().filter(j=>!j.test&&(!f.prog||progOf(j)===f.prog)&&(!f.job||j.id===f.job));const jIds=new Set(js.map(j=>j.id));
   /* unit sheets by work date (any stage) */
-  const sh=sheets().filter(s=>!isTe(s)&&jIds.has(s.jobId)&&inR(rpDay8(s.workDate))&&(!f.gf||rpSheetGf(s,f.gf))).sort((a,b)=>rpDay8(a.workDate).localeCompare(rpDay8(b.workDate))||String(a.no).localeCompare(String(b.no)));
+  const sh=sheets().filter(s=>!isTe(s)&&s.status!==ST.DUP&&jIds.has(s.jobId)&&inR(rpDay8(s.workDate))&&(!f.gf||rpSheetGf(s,f.gf))).sort((a,b)=>rpDay8(a.workDate).localeCompare(rpDay8(b.workDate))||String(a.no).localeCompare(String(b.no)));
   const shRows=sh.map(s=>{const pr=priced?priceSheet(s):null;const j=jobById(s.jobId);
     return{s,j,date:rpDay8(s.workDate),loc:sheetPoleText(s),units:unitsText(s),pr,total:pr?pr.total:null,incomplete:!!(pr&&pr.total==null&&(s.lines||[]).length)};});
   /* units summed per job + unit */
@@ -4030,6 +4031,10 @@ function dupPlan(j){const groups=new Map();dupUnitSheets(j.id).forEach(s=>{const
     const seen=new Map();const changes=[];
     ord.forEach(s=>{const rm=[],keep=[];(s.lines||[]).forEach(l=>{if(seen.has(l.key))rm.push(Object.assign({},l,{keptOn:seen.get(l.key)}));else{keep.push(l);seen.set(l.key,s.no||"");}});
       if(rm.length)changes.push({s,rm,keep,value:can.seePrice()?priceSheet(Object.assign({},s,{lines:rm})).total:null});});
+    /* a sheet with no units where another sheet at the location has them was entered twice: it needs no CM signature */
+    const holder=l=>ord.filter(x=>x!==l&&(x.lines||[]).length);
+    ord.forEach(x=>{if(x.status===ST.DUP||x.status===ST.INV)return;const c=changes.find(y=>y.s.id===x.id);const left=c?c.keep:(x.lines||[]);if(left.length)return;const h=holder(x).filter(y=>!(changes.find(z=>z.s.id===y.id)&&!changes.find(z=>z.s.id===y.id).keep.length));if(!h.length)return;
+      if(c)c.dupOf=h.map(y=>y.no).join(", ");else changes.push({s:x,rm:[],keep:[],value:0,dupOf:h.map(y=>y.no).join(", ")});});
     if(changes.length)out.push({loc:list[0],sheets:ord,changes});});
   return out;}
 function dupBanner(j){if(!isAdmin()||j.archived)return"";const p=dupPlan(j);if(!p.length)return"";
@@ -4037,30 +4042,34 @@ function dupBanner(j){if(!isAdmin()||j.archived)return"";const p=dupPlan(j);if(!
   return'<div class="banner" style="display:flex;justify-content:space-between;align-items:center;gap:12px"><span><b>'+p.length+" location"+(p.length===1?"":"s")+"</b> have the same units on more than one sheet ("+n+" sheet"+(n===1?"":"s")+" to trim"+(val?", "+money(val)+" counted twice":"")+'). Each unit should count once per location.</span><button class="btn sm primary" type="button" id="jb-dups">Fix duplicate units</button></div>';}
 function openDupFix(j){const plan=dupPlan(j);if(!plan.length){toast("No duplicate units on this job.");return;}const pid=progOf(j);
   const locName=s=>{const p=s.poleId?poleById(j,s.poleId):null;return p?"#"+p.n+" "+poleLabel(p):(s.poleText||"Location not on the list");};
-  const body='<p class="sub" style="margin:0 0 10px">At each location below, the <b>newest sheet keeps its units</b>. Older sheets keep only units the newer sheets don’t have. Invoiced sheets are never changed: their units stay, and the repeats come off the other sheets. Every sheet is kept, and each change is written to the sheet’s history. A trimmed sheet that was Ready to bill goes back to <b>Awaiting CM signature</b> so the CM can check its units.</p>'+
+  const body='<p class="sub" style="margin:0 0 10px">At each location below, the <b>newest sheet keeps its units</b>. Older sheets keep only units the newer sheets don’t have. Invoiced sheets are never changed: their units stay, and the repeats come off the other sheets. Every sheet is kept, and each change is written to the sheet’s history. A trimmed sheet that was Ready to bill goes back to <b>Awaiting CM signature</b> so the CM can check its units. A sheet left with no units is marked <b>Entered twice</b>: it needs no CM signature and is never billed.</p>'+
     plan.map(g=>'<div class="sec-h" style="margin:14px 0 6px">'+esc(locName(g.loc))+'</div><div class="tablebox"><table class="static"><thead><tr><th>Sheet</th><th>Work date</th><th>Status</th><th>Keeps</th><th>Comes off (already on)</th>'+(can.seePrice()?'<th class="num">Removed</th>':"")+"</tr></thead><tbody>"+
-      g.sheets.map(s=>{const c=g.changes.find(x=>x.s.id===s.id);return'<tr><td class="mono"><b>'+esc(s.no||"")+"</b></td><td>"+esc(fmtD(s.workDate))+"</td><td>"+esc(ST_LABEL[s.status]||s.status)+'</td><td class="wrapc sub">'+esc((c?c.keep:(s.lines||[])).map(l=>unitInfo(l.key,pid).item+" × "+fmtN(l.qty)).join(", ")||"— none —")+'</td><td class="wrapc">'+(c?esc(c.rm.map(l=>unitInfo(l.key,pid).item+" × "+fmtN(l.qty)+" ("+l.keptOn+")").join(", ")):'<span class="sub">nothing</span>')+"</td>"+(can.seePrice()?'<td class="mono num">'+(c?(c.value==null?"—":money(c.value)):"")+"</td>":"")+"</tr>";}).join("")+"</tbody></table></div>").join("");
+      g.sheets.map(s=>{const c=g.changes.find(x=>x.s.id===s.id);return'<tr><td class="mono"><b>'+esc(s.no||"")+"</b></td><td>"+esc(fmtD(s.workDate))+"</td><td>"+esc(ST_LABEL[s.status]||s.status)+'</td><td class="wrapc sub">'+esc((c?c.keep:(s.lines||[])).map(l=>unitInfo(l.key,pid).item+" × "+fmtN(l.qty)).join(", ")||"— none —")+'</td><td class="wrapc">'+(c?esc(c.rm.map(l=>unitInfo(l.key,pid).item+" × "+fmtN(l.qty)+" ("+l.keptOn+")").join(", "))+(c.dupOf&&!c.keep.length?'<div class="sub">\u2192 Entered twice (units on '+esc(c.dupOf)+")</div>":""):'<span class="sub">nothing</span>')+"</td>"+(can.seePrice()?'<td class="mono num">'+(c?(c.value==null?"—":money(c.value)):"")+"</td>":"")+"</tr>";}).join("")+"</tbody></table></div>").join("");
   const m=modal("Fix duplicate units — "+j.name,body,'<button class="btn" type="button" data-x>Cancel</button><button class="btn primary" type="button" id="dx-go">Apply to '+plan.reduce((a,g)=>a+g.changes.length,0)+" sheets</button>","wide");
   m.querySelector("#dx-go").onclick=e=>busyRun(e.target,m,async()=>{if(!canSave())return;let n=0,skip=[];
     for(const g of plan)for(const c of g.changes){if(c.s.status===ST.INV){skip.push(c.s.no);continue;}const rmKeys=new Set(c.rm.map(l=>l.key));
-      const ok=await commitDoc(c.s.id,x=>{if(x.status===ST.INV)throw new Error((x.no||"This sheet")+" was invoiced meanwhile; nothing changed on it.");x.lines=(x.lines||[]).filter(l=>!rmKeys.has(l.key));if(isReady(x)){x.status=ST.SUB;x.gfAt="";x.gfBy="";x.gfSig=null;x.billAt="";x.billBy="";x.submittedAt=new Date().toISOString();}},
-        (isReady(c.s)?"Sent back to Awaiting CM signature. ":"")+"Duplicate units removed — each unit counts once per location: "+c.rm.map(l=>unitInfo(l.key,pid).item+" × "+fmtN(l.qty)+" (kept on "+l.keptOn+")").join(", "),true);if(ok)n++;}
+      const ok=await commitDoc(c.s.id,x=>{if(x.status===ST.INV)throw new Error((x.no||"This sheet")+" was invoiced meanwhile; nothing changed on it.");x.lines=(x.lines||[]).filter(l=>!rmKeys.has(l.key));if(!x.lines.length&&c.dupOf){toDup(x,c.dupOf);return;}if(isReady(x)){x.status=ST.SUB;x.gfAt="";x.gfBy="";x.gfSig=null;x.billAt="";x.billBy="";x.submittedAt=new Date().toISOString();}},
+        (c.dupOf&&c.keep.length===0?"Marked Entered twice (units on "+c.dupOf+"); no CM signature needed. ":isReady(c.s)?"Sent back to Awaiting CM signature. ":"")+(c.rm.length?"Duplicate units removed — each unit counts once per location: ":"")+c.rm.map(l=>unitInfo(l.key,pid).item+" × "+fmtN(l.qty)+" (kept on "+l.keptOn+")").join(", "),true);if(ok)n++;}
     closeOverlay();refresh();toast(n+" sheet"+(n===1?"":"s")+" trimmed. Each unit now counts once per location."+(skip.length?" Skipped (invoiced): "+skip.join(", "):""),8000);});}
 
 /* admin: move every unit on a sheet to another sheet at the same location (that sheet's units for the same unit are replaced); this sheet is left empty.
    Either sheet that was Ready to bill goes back to Awaiting CM signature. */
 const resetToCm=x=>{if(isReady(x)){x.status=ST.SUB;x.gfAt="";x.gfBy="";x.gfSig=null;x.billAt="";x.billBy="";x.submittedAt=new Date().toISOString();}};
 async function moveUnits(src,tgt,why){const pid=sheetProg(src);const L=(src.lines||[]).map(l=>Object.assign({},l));const txt=L.map(l=>unitInfo(l.key,pid).item+" × "+fmtN(l.qty)).join(", ");
-  const ok1=await commitDoc(tgt.id,x=>{if(x.status===ST.INV)throw new Error((x.no||"That sheet")+" is invoiced.");const keep=(x.lines||[]).filter(l=>!L.some(m=>m.key===l.key));x.lines=keep.concat(L);if(!x.lines.length)return;resetToCm(x);},"Units moved here from "+src.no+(why?" ("+why+")":"")+": "+txt,true);
+  const ok1=await commitDoc(tgt.id,x=>{if(x.status===ST.INV)throw new Error((x.no||"That sheet")+" is invoiced.");const keep=(x.lines||[]).filter(l=>!L.some(m=>m.key===l.key));x.lines=keep.concat(L);if(!x.lines.length)return;if(x.status===ST.DUP){x.status=ST.SUB;x.dupOf="";x.submittedAt=new Date().toISOString();}resetToCm(x);},"Units moved here from "+src.no+(why?" ("+why+")":"")+": "+txt,true);
   if(!ok1)return false;
-  return await commitDoc(src.id,x=>{if(x.status===ST.INV)throw new Error((x.no||"This sheet")+" is invoiced.");x.lines=[];resetToCm(x);},"Units moved to "+tgt.no+(why?" ("+why+")":"")+": "+txt,true);}
+  return await commitDoc(src.id,x=>{if(x.status===ST.INV)throw new Error((x.no||"This sheet")+" is invoiced.");x.lines=[];toDup(x,tgt.no);},"Marked Entered twice. Units moved to "+tgt.no+(why?" ("+why+")":"")+": "+txt,true);}
 function openMoveUnits(d){const others=dupUnitSheets(d.jobId).filter(x=>x.id!==d.id&&dupLocKey(x)===dupLocKey(d)&&x.status!==ST.INV).sort(dupOrder);if(!others.length)return;const pid=sheetProg(d);
   const m=modal("Move units from "+d.no,'<p class="sub" style="margin:0">Every unit on '+esc(d.no)+" moves to the sheet you pick (replacing that sheet\u2019s line for the same unit). "+esc(d.no)+' is kept with no units. A sheet that was Ready to bill goes back to Awaiting CM signature.</p><p class="sub">'+esc((d.lines||[]).map(l=>unitInfo(l.key,pid).item+" × "+fmtN(l.qty)).join(", "))+'</p><label class="f" for="mv-to">Move to<select id="mv-to">'+others.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.no+" · "+fmtD(x.workDate)+" · "+(ST_LABEL[x.status]||x.status)+" · "+(x.lines||[]).length+" unit line(s)")+"</option>").join("")+"</select></label>",
     '<button class="btn" type="button" data-x>Cancel</button><button class="btn primary" type="button" id="mv-go">Move units</button>');
   m.querySelector("#mv-go").onclick=e=>busyRun(e.target,m,async()=>{if(!canSave())return;const t=others.find(x=>x.id===m.querySelector("#mv-to").value);if(await moveUnits(d,t,"")){closeOverlay();refresh();toast("Units moved to "+t.no+".");}});}
 
+/* a sheet entered twice: its units are on another sheet at the same location, so it needs no CM signature and is never billed */
+function toDup(x,of){x.status=ST.DUP;x.dupOf=of;x.gfAt="";x.gfBy="";x.gfSig=null;x.billAt="";x.billBy="";}
+async function markDup(s,of){return commitDoc(s.id,x=>{if((x.lines||[]).length)throw new Error((x.no||"This sheet")+" still has units.");if(x.status===ST.INV)throw new Error((x.no||"This sheet")+" is invoiced.");toDup(x,of);},"Marked Entered twice (units on "+of+"); no CM signature needed",true);}
+
 initLogin();
-window.__wf={moveUnits,S,priceSheet,buildInvoice,priceTe,sheets,roCounts,roAggregate,roWeekDays,rosters,exportTemplate,rpBuild,jobs,unitMap};
+window.__wf={markDup,moveUnits,S,priceSheet,buildInvoice,priceTe,sheets,roCounts,roAggregate,roWeekDays,rosters,exportTemplate,rpBuild,jobs,unitMap};
 })();
 </script>
 </body>
