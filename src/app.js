@@ -52,6 +52,12 @@ const allJobs=()=>(S.index&&S.index.jobs)||[];
    Construction Managers and General Foremen. Eversource is the original program and keeps the original rates (ix.rates);
    anything without a program belongs to Eversource, so older jobs and logins need no change. ---------- */
 const PROG0={id:"eversource",name:"Eversource"};
+/* customers offered when adding a job; each has its own program (unit list, prices, CMs and GFs), created the first time a job uses it */
+const CUSTOMERS=[{name:"Eversource",prog:"eversource"},{name:"NIPSCO",prog:"nipsco"},{name:"DTE",prog:"dte"}];
+const progSlug=name=>String(name||"").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"")||"other";
+/* inside a commitIndex: make sure the job's program exists (named after its customer) */
+function ensureProgIn(ix,v){if(!v.program||v.program==="eversource")return;ix.programs=ix.programs||[];if(ix.programs.some(p=>p.id===v.program))return;
+  const c=CUSTOMERS.find(x=>x.prog===v.program);ix.programs.push({id:v.program,name:c?c.name:v.customer,createdAt:new Date().toISOString(),createdBy:S.me.name});}
 const progList=()=>[PROG0].concat((S.index&&S.index.programs)||[]);
 const progById=id=>progList().find(p=>p.id===id)||PROG0;
 const progOf=j=>(j&&j.program)||"eversource";
@@ -1149,12 +1155,17 @@ function checkLocs(rows,existing){
     const t=L.ticket.trim().toUpperCase();if(t){if(seen.has(t))errs.push("Row "+(i+1)+": Ticket "+L.ticket+" is already on this job.");seen.add(t);}});
   return{used:used.map(L=>{const o={};Object.keys(L).forEach(k=>{if(k[0]!=="_")o[k]=String(L[k]==null?"":L[k]).trim();});return o;}),errs};}
 /* ---------- job fields (Add Job form + Edit job) ---------- */
-const JOB_FIELDS=[["program","Customer program *","program"],["name","Job name *","text",true],["billing","Billing type *","billing"],["teSet","T&E pricing *","teset"],["teArea","Service area *","tearea"],["customer","Customer (bill to) *","text"],["po","PO","text"],["wo","WO / Job #","text"],["town","Town / service area","text"],["gf","Construction Manager","gf"],["estStart","Est. start","date"],["estFinish","Est. finish","date"],["area","Default pricing area","area"],["gfKeys","General Foremen assigned (only they see this job)","gfkeys",true],["desc","Description","textarea",true]];
+const JOB_FIELDS=[["program","","progsub"],["name","Job name *","text",true],["billing","Billing type *","billing"],["teSet","T&E pricing *","teset"],["teArea","Service area *","tearea"],["customer","Customer (bill to) *","customer"],["po","PO","text"],["wo","WO / Job #","text"],["town","Town / service area","text"],["gf","Construction Manager","gf"],["estStart","Est. start","date"],["estFinish","Est. finish","date"],["area","Default pricing area","area"],["gfKeys","General Foremen assigned (only they see this job)","gfkeys",true],["desc","Description","textarea",true]];
 const blankJob=()=>({program:RP||myProg()||"eversource",gfKeys:[],name:"",billing:"units",teSet:"",teArea:"",customer:"Eversource",po:"",wo:"",town:"",gf:"",estStart:"",estFinish:"",area:"",desc:""});
 function gfNames(){const p=(S.index&&S.index.profiles)||{};return Object.values(p).filter(x=>x.role==="gf").map(x=>x.name).sort();}
 function jobFieldsHtml(pre,v){
   return JOB_FIELDS.map(([k,l,t,wide])=>{const id=pre+"-"+k;const val=v[k]==null?"":v[k];
-    if(t==="program"){const cur=val||"eversource";if(progList().length<2)return'<input type="hidden" id="'+id+'" value="'+esc(cur)+'">';return'<label class="f" for="'+id+'">'+esc(l)+'<select id="'+id+'" data-progsel>'+progList().map(p=>'<option value="'+esc(p.id)+'"'+(p.id===cur?" selected":"")+">"+esc(p.name)+"</option>").join("")+"</select></label>";}
+    if(t==="progsub")return"";
+    if(t==="customer"){const cur=String(val||"");const known=CUSTOMERS.find(c=>c.name.toLowerCase()===cur.toLowerCase());const sel=known?known.name:(cur?"__other":"Eversource");const pcur=v.program||(known?known.prog:"eversource");
+      const progOpts=progList().map(p=>({id:p.id,name:p.name}));CUSTOMERS.forEach(c=>{if(!progOpts.some(p=>p.id===c.prog))progOpts.push({id:c.prog,name:c.name});});
+      return'<label class="f" for="'+id+'-sel">'+esc(l)+'<select id="'+id+'-sel" data-custsel>'+CUSTOMERS.map(c=>'<option value="'+esc(c.name)+'"'+(c.name===sel?" selected":"")+">"+esc(c.name)+"</option>").join("")+'<option value="__other"'+(sel==="__other"?" selected":"")+">Other</option></select></label>"+
+        '<label class="f" for="'+id+'" data-custother'+(sel==="__other"?"":" hidden")+'>Other customer name *<input id="'+id+'" value="'+esc(sel==="__other"?cur:sel)+'"></label>'+
+        '<label class="f" for="'+pre+'-program" data-custprog'+(sel==="__other"?"":" hidden")+'>Unit price list<select id="'+pre+'-program" data-progsel>'+progOpts.map(p=>'<option value="'+esc(p.id)+'"'+(p.id===pcur?" selected":"")+">"+esc(p.name)+"</option>").join("")+'<option value="__new"'+(sel==="__other"&&!progOpts.some(p=>p.id===pcur)?" selected":"")+">Its own new price list</option></select></label>";}
     if(t==="area")return'<label class="f" data-bill="units" for="'+id+'">'+esc(l)+areaSelect(id,val)+"</label>";
     if(t==="billing")return'<label class="f" for="'+id+'">'+esc(l)+'<select id="'+id+'" data-billsel><option value="units"'+(val!=="te"&&val!=="roster"?" selected":"")+'>Units (unit sheets)</option><option value="te"'+(val==="te"?" selected":"")+">T&amp;E (time &amp; equipment)</option><option value=\"roster\""+(val==="roster"?" selected":"")+">Roster only (no location tracking)</option></select></label>";
     if(t==="teset"){const ss=teSets();return'<label class="f" data-bill="te" for="'+id+'">'+esc(l)+'<select id="'+id+'" data-tesetsel><option value="">'+(ss.length?"Select pricing…":"None loaded yet (Rates tab)")+"</option>"+ss.map(x=>'<option value="'+esc(x.id)+'"'+(x.id===val||(!val&&ss.length===1)?" selected":"")+">"+esc(x.name)+"</option>").join("")+"</select></label>";}
@@ -1163,10 +1174,13 @@ function jobFieldsHtml(pre,v){
     if(t==="textarea")return'<label class="f wide" for="'+id+'">'+esc(l)+'<textarea id="'+id+'">'+esc(val)+"</textarea></label>";
     if(t==="gf")return'<label class="f" for="'+id+'">'+esc(l)+'<input id="'+id+'" list="'+pre+'-gfl" value="'+esc(val)+'" autocomplete="off"><datalist id="'+pre+'-gfl">'+gfNames().map(n=>"<option>"+esc(n)+"</option>").join("")+"</datalist></label>";
     return'<label class="f'+(wide?" wide":"")+'" for="'+id+'">'+esc(l)+'<input id="'+id+'"'+(t==="date"?' type="date"':"")+' value="'+esc(val)+'"></label>';}).join("");}
-function readJobFields(root,pre){const v={};JOB_FIELDS.forEach(([k,,t])=>{const el=root.querySelector("#"+pre+"-"+k);if(t==="gfkeys"){v[k]=el?[...el.querySelectorAll("[data-gfk]:checked")].map(x=>x.value):[];return;}v[k]=el?String(el.value||"").trim():"";});if(!v.billing)v.billing="units";if(v.billing!=="te"){v.teSet="";v.teArea="";}else{const ts=teSetById(v.teSet);if(!ts||teAreaFree(ts))v.teArea="";}return v;}
+function readJobFields(root,pre){const v={};JOB_FIELDS.forEach(([k,,t])=>{const el=root.querySelector("#"+pre+"-"+k);if(t==="gfkeys"){v[k]=el?[...el.querySelectorAll("[data-gfk]:checked")].map(x=>x.value):[];return;}v[k]=el?String(el.value||"").trim():"";});if(!v.billing)v.billing="units";if(v.program==="__new")v.program=progSlug(v.customer);if(!v.program)v.program="eversource";if(v.billing!=="te"){v.teSet="";v.teArea="";}else{const ts=teSetById(v.teSet);if(!ts||teAreaFree(ts))v.teArea="";}return v;}
 /* changing a job's program switches the pricing areas to that program's list; the customer name follows unless it was typed in */
-function bindProgram(root){const ps=root.querySelector("[data-progsel]");if(!ps)return;RP=ps.value;let last=ps.value;
-  ps.addEventListener("change",()=>{RP=ps.value;const cu=root.querySelector("[id$='-customer']");if(cu&&(cu.value.trim()===""||cu.value.trim()===progById(last).name))cu.value=progById(ps.value).name;last=ps.value;
+function bindCustomer(root){const cs=root.querySelector("[data-custsel]");if(!cs)return;const ps=root.querySelector("[data-progsel]");const ow=root.querySelector("[data-custother]"),pw=root.querySelector("[data-custprog]");const inp=ow&&ow.querySelector("input");
+  cs.addEventListener("change",()=>{const c=CUSTOMERS.find(x=>x.name===cs.value);const other=!c;ow.hidden=!other;pw.hidden=!other;
+    if(c){inp.value=c.name;if(ps&&ps.value!==c.prog){ps.value=c.prog;ps.dispatchEvent(new Event("change"));}}else{inp.value="";inp.focus();}});}
+function bindProgram(root){bindCustomer(root);const ps=root.querySelector("[data-progsel]");if(!ps)return;RP=ps.value==="__new"?"__new":ps.value;let last=ps.value;
+  ps.addEventListener("change",()=>{RP=ps.value;last=ps.value;
     root.querySelectorAll("select[id$='-area']").forEach(sel=>{const cur=sel.value;const areas=rates()?rates().areas:[];sel.innerHTML='<option value="">— not set —</option>'+areas.map(a=>"<option"+(a===cur?" selected":"")+">"+esc(a)+"</option>").join("");});
     root.dispatchEvent(new CustomEvent("jobprog"));});}
 function bindBilling(root){bindProgram(root);const sel=root.querySelector("[data-billsel]");if(!sel)return;const ts=root.querySelector("[data-tesetsel]"),aw=root.querySelector("[data-tearea]");const asel=aw&&aw.querySelector("select");
@@ -1222,7 +1236,7 @@ function renderAddJobForm(){
     if(!canSave())return;b.disabled=true;
     try{let pk=null;if(st.pkgFile&&!roOnly){b.textContent="Uploading package…";pk=await storePackage(st.pkgFile);}
       b.textContent="Saving…";const id=newId("j-");const now=new Date().toISOString();
-      await commitIndex(ix=>{ix.jobs=ix.jobs||[];ix.jobs.push(Object.assign({id,archived:false,createdAt:now,createdBy:S.me.name,packages:pk?[pk]:[],poles:c.used.map((L,i)=>Object.assign({id:newId("p-")+i,n:i+1},L))},v));},"Workflow: add job");
+      await commitIndex(ix=>{ensureProgIn(ix,v);ix.jobs=ix.jobs||[];ix.jobs.push(Object.assign({id,archived:false,createdAt:now,createdBy:S.me.name,packages:pk?[pk]:[],poles:c.used.map((L,i)=>Object.assign({id:newId("p-")+i,n:i+1},L))},v));},"Workflow: add job");
       S.addJob=null;S.justAdded=id;toast("Job "+v.name+" created");location.hash="addjob";}
     catch(x){err.textContent=errText(x);}finally{b.disabled=false;b.textContent="Create job";}};
 }
@@ -1260,7 +1274,7 @@ function renderJobEdit(){
     const v=readJobFields(main,"je");const fe=jobFieldErr(v,j.id);if(fe){err.textContent=fe;return;}if(progOf(j)!==v.program&&allSheets().some(x=>x.jobId===j.id)){err.textContent="This job already has sheets, so its program can\u2019t change.";return;}v.archived=st.archived;v.test=st.test;
     if((j.billing||"units")!==v.billing&&sheets().some(s=>s.jobId===j.id)){err.textContent="This job already has sheets, so its billing type can't change. Set up a new job instead.";return;}
     if(v.billing==="roster"){if(!canSave())return;b.disabled=true;
-      try{await commitIndex(ix=>{const t=(ix.jobs||[]).find(x=>x.id===j.id);if(!t)throw new Error("This job was removed by someone else.");const now=new Date().toISOString();
+      try{await commitIndex(ix=>{ensureProgIn(ix,v);const t=(ix.jobs||[]).find(x=>x.id===j.id);if(!t)throw new Error("This job was removed by someone else.");const now=new Date().toISOString();
           const changed=JOB_FIELDS.map(f=>f[0]).filter(k=>String(t[k]==null?"":t[k])!==String(v[k]));if(!!t.archived!==v.archived)changed.push(v.archived?"closed":"reopened");
           Object.assign(t,v,{updatedAt:now,updatedBy:S.me.name});(t.log=t.log||[]).push({t:now,by:S.me.name,text:"Edited job"+(changed.length?": "+changed.join(", "):"")});},"Workflow: edit job");
         S.jobEdit=null;toast("Job saved");location.hash="job-"+j.id;}
@@ -1274,7 +1288,7 @@ function renderJobEdit(){
     if(!canSave())return;b.disabled=true;
     try{let pk=null;if(st.pkgFile){b.textContent="Uploading package…";pk=await storePackage(st.pkgFile);}
       b.textContent="Saving…";const now=new Date().toISOString();const FIELDS=["ticket","town","street","esPole","vzPole","pdfPage","woJob","area","dateSet","notes"];
-      const summary=await commitIndex(ix=>{const t=(ix.jobs||[]).find(x=>x.id===j.id);if(!t)throw new Error("This job was removed by someone else.");
+      const summary=await commitIndex(ix=>{ensureProgIn(ix,v);const t=(ix.jobs||[]).find(x=>x.id===j.id);if(!t)throw new Error("This job was removed by someone else.");
         const changed=JOB_FIELDS.map(f=>f[0]).filter(k=>String(t[k]==null?"":t[k])!==v[k]);if(!!t.archived!==v.archived)changed.push(v.archived?"closed":"reopened");if(!!t.test!==v.test)changed.push(v.test?"marked as test job":"unmarked as test job");
         Object.assign(t,v,{updatedAt:now,updatedBy:S.me.name});
         const byId=new Map((t.poles||[]).map(p=>[p.id,p]));let n=(t.poles||[]).reduce((a,p)=>Math.max(a,p.n||0),0);let upd=0,add=0;const out=[];
@@ -1301,7 +1315,7 @@ function openJobForm(id){
   m.querySelector("#jf-save").onclick=e=>busyRun(e.target,m,async()=>{
     const v=readJobFields(m,"jf");const fe=jobFieldErr(v,id);if(fe)throw new Error(fe);if(progOf(jobById(id))!==v.program&&allSheets().some(x=>x.jobId===id))throw new Error("This job already has sheets, so its program can\u2019t change.");v.archived=m.querySelector("#jf-arch").checked;
     if(!canSave())return;
-    await commitIndex(ix=>{const t=(ix.jobs||[]).find(x=>x.id===id);if(t)Object.assign(t,v,{updatedAt:new Date().toISOString(),updatedBy:S.me.name});},"Workflow: save job");
+    await commitIndex(ix=>{ensureProgIn(ix,v);const t=(ix.jobs||[]).find(x=>x.id===id);if(t)Object.assign(t,v,{updatedAt:new Date().toISOString(),updatedBy:S.me.name});},"Workflow: save job");
     closeOverlay();refresh();toast("Job saved");
   });
 }
