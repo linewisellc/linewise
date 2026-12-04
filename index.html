@@ -4033,8 +4033,8 @@ function openDupFix(j){const plan=dupPlan(j);if(!plan.length){toast("No duplicat
   const m=modal("Fix duplicate units — "+j.name,body,'<button class="btn" type="button" data-x>Cancel</button><button class="btn primary" type="button" id="dx-go">Apply to '+plan.reduce((a,g)=>a+g.changes.length,0)+" sheets</button>","wide");
   m.querySelector("#dx-go").onclick=e=>busyRun(e.target,m,async()=>{if(!canSave())return;let n=0,skip=[];
     for(const g of plan)for(const c of g.changes){if(c.s.status===ST.INV){skip.push(c.s.no);continue;}const rmKeys=new Set(c.rm.map(l=>l.key));
-      const ok=await commitDoc(c.s.id,x=>{if(x.status===ST.INV)throw new Error((x.no||"This sheet")+" was invoiced meanwhile; nothing changed on it.");x.lines=(x.lines||[]).filter(l=>!rmKeys.has(l.key));},
-        "Duplicate units removed — each unit counts once per location: "+c.rm.map(l=>unitInfo(l.key,pid).item+" × "+fmtN(l.qty)+" (kept on "+l.keptOn+")").join(", "),true);if(ok)n++;}
+      const ok=await commitDoc(c.s.id,x=>{if(x.status===ST.INV)throw new Error((x.no||"This sheet")+" was invoiced meanwhile; nothing changed on it.");x.lines=(x.lines||[]).filter(l=>!rmKeys.has(l.key));if(isReady(x)){x.status=ST.SUB;x.gfAt="";x.gfBy="";x.gfSig=null;x.billAt="";x.billBy="";x.submittedAt=new Date().toISOString();}},
+        (isReady(c.s)?"Sent back to Awaiting CM signature. ":"")+"Duplicate units removed — each unit counts once per location: "+c.rm.map(l=>unitInfo(l.key,pid).item+" × "+fmtN(l.qty)+" (kept on "+l.keptOn+")").join(", "),true);if(ok)n++;}
     closeOverlay();refresh();toast(n+" sheet"+(n===1?"":"s")+" trimmed. Each unit now counts once per location."+(skip.length?" Skipped (invoiced): "+skip.join(", "):""),8000);});}
 
 initLogin();
