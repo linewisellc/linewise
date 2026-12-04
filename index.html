@@ -1435,6 +1435,7 @@ function openSheetForm(id,presetJob,only){
     if(!lines.length&&done)throw new Error("Enter at least one unit quantity.");
     if(!lines.length&&!done&&patch.poleSet!=="yes")throw new Error("A started location needs the pole set (with its date) or at least one unit done so far.");
     patch.lines=lines;
+    {const de=dupErr(patch.jobId,patch,lines,id||null);if(de)throw new Error(de);}
     const miss=photosMissing(slots);if(needPhotos()&&miss.length)throw new Error("Add the "+miss.join(" and ")+" photo"+(miss.length>1?"s":"")+" before submitting.");
     if(!canSave())return;
     if(slots.before.blob||slots.after.blob)e.target.textContent="Uploading photos…";
@@ -1688,13 +1689,13 @@ function renderJobPage(){
     '<section class="jobhead"><div><h1>'+esc(j.name)+'</h1><div class="meta">'+(j.archived?'<span class="chip c-stage">Closed</span>':'<span class="chip c-done">Active</span>')+"<span>"+esc(j.customer)+"</span>"+(j.po?"<span>PO "+esc(j.po)+"</span>":"")+(j.wo?"<span>WO / Job # "+esc(j.wo)+"</span>":"")+(j.town?"<span>"+esc(j.town)+"</span>":"")+(j.gf?"<span>CM "+esc(j.gf)+"</span>":"")+(j.estStart||j.estFinish?"<span>Est. "+esc(fmtD(j.estStart)||"?")+" – "+esc(fmtD(j.estFinish)||"?")+"</span>":"")+'</div></div><div class="acts">'+
       (can.newSheet()&&!j.archived?'<button class="btn primary" type="button" id="jb-sheet">+ New unit sheet</button>':"")+
       (can.newSheet()&&!j.archived?'<button class="btn" type="button" id="jb-upl">Upload Unit Sheets</button>':"")+'<button class="btn" type="button" id="jb-pf">Pre Flight</button>'+'<button class="btn" type="button" id="jb-print"'+((j.poles||[]).length?"":" disabled")+'>Print Unit Sheets</button>'+(can.setup()?'<button class="btn" type="button" id="jb-add">+ Add locations</button><button class="btn" type="button" id="jb-edit">Edit job</button>':"")+(role()!=="crew"?'<button class="btn" type="button" id="jb-csv">Export CSV</button>':"")+"</div></section>"+
-    (!j.area&&(j.poles||[]).some(p=>!p.area)&&role()!=="crew"?'<div class="banner">No default pricing area is set for this job, so locations without their own area can\'t be priced. Set it with <b>Edit job</b>.</div>':"")+
+    dupBanner(j)+(!j.area&&(j.poles||[]).some(p=>!p.area)&&role()!=="crew"?'<div class="banner">No default pricing area is set for this job, so locations without their own area can\'t be priced. Set it with <b>Edit job</b>.</div>':"")+
     (role()!=="crew"&&((j.packages||[]).length||can.setup())?'<div class="pkgbar"><b>Job package</b>'+(j.packages||[]).map((pk,i)=>'<button class="btn sm" type="button" data-pk="'+i+'" title="Uploaded '+esc(fmtT(pk.at))+" by "+esc(pk.by)+'">'+esc(pk.name)+' <span class="sub">'+fmtSize(pk.size)+"</span></button>").join("")+((j.packages||[]).length?"":'<span class="sub">None uploaded</span>')+(can.setup()?'<button class="btn sm primary" type="button" id="jb-pkg">Upload package</button>':"")+"</div>":"")+
     '<section class="tiles">'+jobPctTile(st)+tile("Locations",st.locs,sa.started+" started",false)+tile("Remaining",remN(sa),remSub(sa),false)+shutTile(sa)+tile("Awaiting CM signature",st.sub,"Sheets to review",st.sub>0)+tile("Ready to bill",st.ok,"Signed by the CM",false)+tile("Invoiced",st.inv,"Sheets on invoices",false)+(can.seePrice()?tile("Approved $",st.ok+st.inv?(st.apprOk?money(st.appr):"Check"):"$0.00","Ready + invoiced",false):"")+"</section>"+
     '<div class="subtabs" role="tablist"><button role="tab" type="button" id="t-locs" aria-selected="'+(tab==="locs")+'">Locations</button><button role="tab" type="button" id="t-sheets" aria-selected="'+(tab==="sheets")+'">Unit sheets ('+ss.filter(s=>s.jobId===j.id).length+')</button>'+(canGfSign()?'<button role="tab" type="button" id="t-gf" aria-selected="'+(tab==="gf")+'">CM sign-off ('+gfList.length+")</button>":"")+'</div><div id="jbody"></div>';
   document.getElementById("t-locs").onclick=()=>{S.jobTab="locs";renderJob();};document.getElementById("t-sheets").onclick=()=>{S.jobTab="sheets";renderJob();};const tg=document.getElementById("t-gf");if(tg)tg.onclick=()=>{S.jobTab="gf";renderJob();};
   const on=(i,fn)=>{const b=document.getElementById(i);if(b)b.onclick=fn;};
-  on("jb-sheet",()=>openSheetForm(null,j.id));on("jb-pf",()=>{location.hash="pf-"+j.id;});on("jb-pkg",()=>openAddLocations(j.id,true));main.querySelectorAll("[data-pk]").forEach(b=>b.onclick=()=>openPackage(j.packages[+b.dataset.pk],b));on("jb-print",()=>openPrintPicker(j.id));on("jb-upl",()=>openSheetUpload(j.id));on("jb-add",()=>openAddLocations(j.id));on("jb-edit",()=>{location.hash="jobedit-"+j.id;});
+  on("jb-sheet",()=>openSheetForm(null,j.id));on("jb-dups",()=>openDupFix(j));on("jb-pf",()=>{location.hash="pf-"+j.id;});on("jb-pkg",()=>openAddLocations(j.id,true));main.querySelectorAll("[data-pk]").forEach(b=>b.onclick=()=>openPackage(j.packages[+b.dataset.pk],b));on("jb-print",()=>openPrintPicker(j.id));on("jb-upl",()=>openSheetUpload(j.id));on("jb-add",()=>openAddLocations(j.id));on("jb-edit",()=>{location.hash="jobedit-"+j.id;});
   on("jb-csv",()=>{const sx=sheets();const head=["#","Ticket ID","Town","Street","ES Pole #","VZ Pole #","PDF Page","WO / Job #","Pricing Area","Date Set","Status","Completed","Shutdown","Shutdown date","Sheets","Notes"];
     const lines=[head].concat((j.poles||[]).map(p=>{const sh=sx.filter(s=>s.jobId===j.id&&s.poleId===p.id);return[p.n,p.ticket,p.town,p.street,p.esPole,p.vzPole,p.pdfPage,p.woJob||j.wo,poleArea(j,p),p.dateSet,poleStatus(sh)[0],p.completed||"",sdOn(p)?"Yes":"",sdOn(p)?p.shutdown.date||"":"",sh.map(s=>s.no).join(" "),p.notes];}));
     download(new Blob(["﻿"+lines.map(r=>r.map(v=>'"'+String(v==null?"":v).replace(/"/g,'""')+'"').join(",")).join("\r\n")],{type:"text/csv"}),"Locations - "+j.name+".csv");});
@@ -1841,6 +1842,8 @@ function openSheetUpload(jid,prefPole){
       const ks=Object.keys(x.qty).filter(k=>String(x.qty[k]).trim()!=="");if(!ks.length&&!x.nc)throw new Error(pw+" "+x.page+": no unit quantities.");
       if(!ks.length&&x.nc&&x.poleSet!=="yes")throw new Error(pw+" "+x.page+": a started location needs the pole set (with its date) or at least one unit.");
       for(const k of ks){const q=Number(x.qty[k]);if(!isFinite(q)||q<0)throw new Error(pw+" "+x.page+": "+unitInfo(k).item+" quantity isn't a number.");}
+      {const lk=ks.filter(k=>Number(x.qty[k])>0).map(k=>({key:k}));const de=dupErr(j.id,{poleId:x.poleId},lk,null);if(de)throw new Error(pw+" "+x.page+": "+de);
+       const twin=sel.find(y=>y!==x&&y.poleId===x.poleId&&Object.keys(y.qty).some(k=>Number(y.qty[k])>0&&lk.some(l=>l.key===k)));if(twin)throw new Error(pw+" "+x.page+" and "+twin.page+" are for the same location with the same units. Each unit counts once per location; keep one.");}
       const miss=photosMissing(x.slots);if(needPhotos()&&miss.length)throw new Error(pw+" "+x.page+": add the "+miss.join(" and ")+" photo"+(miss.length>1?"s":"")+".");}
     if(!canSave())return;
     const src=await storePackage(file);let made=0,mst=0;const fails=[];
@@ -3992,6 +3995,41 @@ function openProgPriceUpload(pid){if(!canRates()||!canSave())return;const p=prog
     const nr={areas:built.areas,units:built.units,source:{name:fname,at:new Date().toISOString(),by:S.me.name}};
     await commitIndex(ix=>{const t=(ix.programs||[]).find(x=>x.id===pid);if(!t)throw new Error("Program not found.");t.rates=nr;},"Workflow: "+p.name+" unit prices");
     closeOverlay();renderRates();toast(p.name+" prices saved: "+built.units.length+" units.");});}
+
+/* ---------- One set of units per location: a unit counts once at a location, however many sheets the location has ---------- */
+const dupLocKey=s=>s.poleId?"p:"+s.poleId:"t:"+String(s.poleText||"").trim().toLowerCase();
+const dupUnitSheets=jobId=>allSheets().filter(s=>!isTe(s)&&s.jobId===jobId&&(s.poleId||String(s.poleText||"").trim()));
+/* units on `lines` that another sheet for the same location already has */
+function dupUnitsFor(jobId,loc,lines,excludeId){const k=dupLocKey(loc);const out=[];
+  dupUnitSheets(jobId).filter(s=>s.id!==excludeId&&dupLocKey(s)===k).forEach(s=>(s.lines||[]).forEach(l=>{if((lines||[]).some(x=>x.key===l.key)&&!out.some(o=>o.key===l.key))out.push({key:l.key,no:s.no||""});}));
+  return out;}
+function dupErr(jobId,loc,lines,excludeId){const d=dupUnitsFor(jobId,loc,lines,excludeId);if(!d.length)return"";const pid=progOf(jobById(jobId));
+  return"Each unit counts once per location. Already on another sheet for this location: "+d.map(x=>unitInfo(x.key,pid).item+" ("+x.no+")").join(", ")+". Remove "+(d.length===1?"it":"them")+" from this sheet.";}
+const dupOrder=(a,b)=>String(b.workDate||"").localeCompare(String(a.workDate||""))||String(b.no||"").localeCompare(String(a.no||""));
+/* the clean-up plan for a job: at each location, invoiced sheets keep their units (they are billed), then the newest sheet keeps its units,
+   and each older sheet keeps only units no newer sheet has. Sheets are kept; only repeated unit lines come off. */
+function dupPlan(j){const groups=new Map();dupUnitSheets(j.id).forEach(s=>{const k=dupLocKey(s);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(s);});
+  const out=[];groups.forEach(list=>{if(list.length<2)return;
+    const ord=list.filter(s=>s.status===ST.INV).sort(dupOrder).concat(list.filter(s=>s.status!==ST.INV).sort(dupOrder));
+    const seen=new Map();const changes=[];
+    ord.forEach(s=>{const rm=[],keep=[];(s.lines||[]).forEach(l=>{if(seen.has(l.key))rm.push(Object.assign({},l,{keptOn:seen.get(l.key)}));else{keep.push(l);seen.set(l.key,s.no||"");}});
+      if(rm.length)changes.push({s,rm,keep,value:can.seePrice()?priceSheet(Object.assign({},s,{lines:rm})).total:null});});
+    if(changes.length)out.push({loc:list[0],sheets:ord,changes});});
+  return out;}
+function dupBanner(j){if(!isAdmin()||j.archived)return"";const p=dupPlan(j);if(!p.length)return"";
+  const val=p.reduce((a,g)=>a+g.changes.reduce((b,c)=>b+(c.value||0),0),0);const n=p.reduce((a,g)=>a+g.changes.length,0);
+  return'<div class="banner" style="display:flex;justify-content:space-between;align-items:center;gap:12px"><span><b>'+p.length+" location"+(p.length===1?"":"s")+"</b> have the same units on more than one sheet ("+n+" sheet"+(n===1?"":"s")+" to trim"+(val?", "+money(val)+" counted twice":"")+'). Each unit should count once per location.</span><button class="btn sm primary" type="button" id="jb-dups">Fix duplicate units</button></div>';}
+function openDupFix(j){const plan=dupPlan(j);if(!plan.length){toast("No duplicate units on this job.");return;}const pid=progOf(j);
+  const locName=s=>{const p=s.poleId?poleById(j,s.poleId):null;return p?"#"+p.n+" "+poleLabel(p):(s.poleText||"Location not on the list");};
+  const body='<p class="sub" style="margin:0 0 10px">At each location below, the <b>newest sheet keeps its units</b>. Older sheets keep only units the newer sheets don’t have. Invoiced sheets are never changed: their units stay, and the repeats come off the other sheets. Every sheet is kept, and each change is written to the sheet’s history.</p>'+
+    plan.map(g=>'<div class="sec-h" style="margin:14px 0 6px">'+esc(locName(g.loc))+'</div><div class="tablebox"><table class="static"><thead><tr><th>Sheet</th><th>Work date</th><th>Status</th><th>Keeps</th><th>Comes off (already on)</th>'+(can.seePrice()?'<th class="num">Removed</th>':"")+"</tr></thead><tbody>"+
+      g.sheets.map(s=>{const c=g.changes.find(x=>x.s.id===s.id);return'<tr><td class="mono"><b>'+esc(s.no||"")+"</b></td><td>"+esc(fmtD(s.workDate))+"</td><td>"+esc(ST_LABEL[s.status]||s.status)+'</td><td class="wrapc sub">'+esc((c?c.keep:(s.lines||[])).map(l=>unitInfo(l.key,pid).item+" × "+fmtN(l.qty)).join(", ")||"— none —")+'</td><td class="wrapc">'+(c?esc(c.rm.map(l=>unitInfo(l.key,pid).item+" × "+fmtN(l.qty)+" ("+l.keptOn+")").join(", ")):'<span class="sub">nothing</span>')+"</td>"+(can.seePrice()?'<td class="mono num">'+(c?(c.value==null?"—":money(c.value)):"")+"</td>":"")+"</tr>";}).join("")+"</tbody></table></div>").join("");
+  const m=modal("Fix duplicate units — "+j.name,body,'<button class="btn" type="button" data-x>Cancel</button><button class="btn primary" type="button" id="dx-go">Apply to '+plan.reduce((a,g)=>a+g.changes.length,0)+" sheets</button>","wide");
+  m.querySelector("#dx-go").onclick=e=>busyRun(e.target,m,async()=>{if(!canSave())return;let n=0,skip=[];
+    for(const g of plan)for(const c of g.changes){if(c.s.status===ST.INV){skip.push(c.s.no);continue;}const rmKeys=new Set(c.rm.map(l=>l.key));
+      const ok=await commitDoc(c.s.id,x=>{if(x.status===ST.INV)throw new Error((x.no||"This sheet")+" was invoiced meanwhile; nothing changed on it.");x.lines=(x.lines||[]).filter(l=>!rmKeys.has(l.key));},
+        "Duplicate units removed — each unit counts once per location: "+c.rm.map(l=>unitInfo(l.key,pid).item+" × "+fmtN(l.qty)+" (kept on "+l.keptOn+")").join(", "),true);if(ok)n++;}
+    closeOverlay();refresh();toast(n+" sheet"+(n===1?"":"s")+" trimmed. Each unit now counts once per location."+(skip.length?" Skipped (invoiced): "+skip.join(", "):""),8000);});}
 
 initLogin();
 window.__wf={S,priceSheet,buildInvoice,priceTe,sheets,roCounts,roAggregate,roWeekDays,rosters,exportTemplate,rpBuild,jobs,unitMap};
