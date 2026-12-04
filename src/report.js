@@ -7,6 +7,8 @@ const rpAddDays=(d,n)=>{const x=new Date(d+"T12:00:00");x.setDate(x.getDate()+n)
 const rpWeekStart=d=>{const x=new Date(d+"T12:00:00");return rpAddDays(d,-((x.getDay()+6)%7));};
 const rpCharged=s=>[ST.GF,ST.OK,ST.INV].includes(s.status);
 const rpSpan=f=>1+Math.round((new Date(f.to+"T12:00:00")-new Date(f.from+"T12:00:00"))/864e5);
+const rpPct=x=>(Math.round(x*1000)/10).toLocaleString("en-US",{maximumFractionDigits:1})+"%";
+const rpBar=(a,b)=>'<div style="display:flex;height:12px;border-radius:6px;overflow:hidden;background:var(--line,#dde2ec)" role="img" aria-label="'+rpPct(a)+" to "+rpPct(b)+'"><span style="width:'+(a*100).toFixed(1)+'%;background:var(--navy)"></span><span style="width:'+((b-a)*100).toFixed(1)+'%;background:#C8102E"></span></div>';
 const rpDay8=s=>String(s||"").slice(0,10);
 const rpLocalDay=iso=>{const x=new Date(iso);return isNaN(x)?rpDay8(iso):x.getFullYear()+"-"+String(x.getMonth()+1).padStart(2,"0")+"-"+String(x.getDate()).padStart(2,"0");};
 function rpFilterText(f){const j=f.job?jobById(f.job):null;const g=f.gf?rpGfs().find(x=>x.key===f.gf):null;
@@ -28,11 +30,14 @@ function rpBuild(f){const inR=d=>!!d&&d>=f.from&&d<=f.to;const priced=can.seePri
   /* locations completed (completed date in range) */
   /* a location counts as complete the same way the job page shows it: a completed date set by hand, a unit sheet sent in as complete
      (dated by the sheet's work date) or, on T&E jobs, the Complete box */
+  /* job progress: share of each job's locations complete at the start of the range and at its end, by the same completion dates */
+  const prog=new Map();js.filter(j=>!isRoJob(j)&&(j.poles||[]).length).forEach(j=>prog.set(j.id,{j,total:j.poles.length,start:0,end:0,inRange:0}));
   const allSh=sheets();const locs=[];js.forEach(j=>(j.poles||[]).forEach(p=>{const psh=allSh.filter(s=>s.jobId===j.id&&s.poleId===p.id);if(workSt(j,p,psh).k!=="done")return;
     let d="",by="";const done=psh.filter(s=>s.status!==ST.STA&&s.workDate).sort((a,b)=>rpDay8(a.workDate).localeCompare(rpDay8(b.workDate)));
     if(isTeJob(j)&&p.teDone){d=rpLocalDay(p.teDone.at);by=p.teDone.by||"";}
     else if(p.completed){d=rpDay8(p.completed);by=p.completedBy||"";}
     else if(done.length){d=rpDay8(done[0].workDate);by="Sheet "+(done[0].no||"")+(done[0].crew?" · "+done[0].crew:"");}
+    {const g=prog.get(j.id);if(g){if(!d||d<f.from)g.start++;if(!d||d<=f.to)g.end++;}}
     if(!inR(d))return;
     if(f.gf&&!psh.some(s=>rpSheetGf(s,f.gf))&&!(!psh.length&&(j.gfKeys||[]).includes(f.gf)))return;
     locs.push({date:d,j,p,by});}));
@@ -52,7 +57,8 @@ function rpBuild(f){const inR=d=>!!d&&d>=f.from&&d<=f.to;const priced=can.seePri
   /* long ranges: list only the days something happened */
   if(days.length>14)for(let i=days.length-1;i>=0;i--){const d=days[i];if(!d.locs&&!d.sheets&&!d.crews)days.splice(i,1);}
   const T={locs:locs.length,sheets:shRows.length,unitQty:units.reduce((a,u)=>a+u.qty,0),value:shRows.filter(r=>rpCharged(r.s)).reduce((a,r)=>a+(r.total||0),0),inc:shRows.some(r=>r.incomplete&&rpCharged(r.s)),charged:shRows.filter(r=>rpCharged(r.s)).length,crews:crews.length,people:new Set(crews.flatMap(c=>c.names?c.names.toLowerCase().split(", "):[])).size,hrs:crews.reduce((a,c)=>a+c.hrs,0),eqh:crews.reduce((a,c)=>a+c.eqh,0)};
-  return{f,priced,shRows,units,locs,crews,days,T};}
+  const progress=[...prog.values()].filter(g=>!f.gf||(g.j.gfKeys||[]).includes(f.gf)||allSh.some(s=>s.jobId===g.j.id&&rpSheetGf(s,f.gf))).map(g=>Object.assign(g,{sp:g.start/g.total,ep:g.end/g.total})).sort((a,b)=>a.j.name.localeCompare(b.j.name));
+  return{f,priced,shRows,units,locs,crews,days,T,progress};}
 
 function renderReports(){
   if(!S.rp)S.rp={f:{from:todayStr(),to:todayStr(),job:"",gf:"",prog:""},run:null};const showProg=!myProg()&&progList().length>1;const st=S.rp,f=st.f;
@@ -91,6 +97,9 @@ function rpHtml(R,stale){const T=R.T,P=R.priced;const mv=v=>money(v);
     (()=>{const nd=rpSpan(R.f);const avg=nd?T.locs/nd:0;return'<section class="tiles">'+tile("Locations completed",String(T.locs),R.locs.length?"In this report":"None in this range",false)+
       (P?tile("Total amount charged",money(T.value),T.inc?"Some approved sheets can't be priced yet — left out":T.charged+" CM-approved sheet"+(T.charged===1?"":"s"),T.inc):tile("Total amount charged","—","Prices are hidden",false))+
       tile("Avg locations per day",avg.toLocaleString("en-US",{maximumFractionDigits:2}),T.locs+" location"+(T.locs===1?"":"s")+" ÷ "+nd+" day"+(nd===1?"":"s"),false);})()+"</section>"+
+    (R.progress.length?sec("Job progress",R.progress.length)+'<p class="sub" style="margin:-4px 0 8px">Share of each job\u2019s locations complete before '+esc(fmtD(R.f.from))+" (start) and by the end of "+esc(fmtD(R.f.to))+" (end).</p>"+
+      '<div class="tablebox"><table class="static"><thead><tr><th>Job</th><th class="num">Locations</th><th class="num">Start</th><th class="num">End</th><th class="num">Change</th><th style="width:28%">Progress</th></tr></thead><tbody>'+
+      R.progress.map(g=>"<tr><td><b>"+esc(g.j.name)+'</b></td><td class="mono num">'+g.total+'</td><td class="mono num">'+rpPct(g.sp)+' <span class="sub">('+g.start+')</span></td><td class="mono num"><b>'+rpPct(g.ep)+'</b> <span class="sub">('+g.end+')</span></td><td class="mono num">'+(g.end>g.start?"+":"")+rpPct(g.ep-g.sp)+'</td><td>'+rpBar(g.sp,g.ep)+"</td></tr>").join("")+"</tbody></table></div>":"")+
     (R.days.length>1||R.f.from!==R.f.to&&R.days.length?sec("By day",R.days.length+" day"+(R.days.length===1?"":"s")+(R.days.length<1+Math.round((new Date(R.f.to)-new Date(R.f.from))/864e5)?" with work":""))+'<div class="tablebox"><table class="static"><thead><tr><th>Day</th><th class="num">Locations completed</th><th class="num">Unit sheets</th>'+(P?'<th class="num">Amount charged</th>':"")+'<th class="num">Crews</th><th class="num">People</th><th class="num">Labor hrs</th><th class="num">Equip hrs</th></tr></thead><tbody>'+
       R.days.map(d=>"<tr><td>"+esc(roDay(d.date))+'</td><td class="mono num">'+d.locs+'</td><td class="mono num">'+d.sheets+"</td>"+(P?'<td class="mono num">'+mv(d.value)+(d.inc?" *":"")+"</td>":"")+'<td class="mono num">'+d.crews+'</td><td class="mono num">'+d.people+'</td><td class="mono num">'+fmtN(d.hrs)+'</td><td class="mono num">'+fmtN(d.eqh)+"</td></tr>").join("")+"</tbody></table></div>":"")+
     sec("Locations completed",R.locs.length)+'<div class="tablebox"><table class="static"><thead><tr><th>Completed</th><th>Job</th><th>Location</th><th>Town</th><th>Marked by</th></tr></thead><tbody>'+
@@ -109,6 +118,7 @@ async function rpExport(R){if(!R)return;const P=R.priced&&!S.hidePrices;const n=
     .concat([["Crews worked",R.T.crews],["People",R.T.people],["Labor hours",R.T.hrs],["Equipment hours",R.T.eqh],["",""],["Source","Linewise © 2026 LINEWISE L.L.C. · Licensed to P&G Power Co."]]);
   const book=[{name:"Summary",rows:stampRows},
     {name:"By Day",rows:[["Day","Locations completed","Unit sheets"].concat(P?["Amount charged (USD)"]:[],["Crews","People","Labor hrs","Equipment hrs"])].concat(R.days.map(d=>[fmtD(d.date),d.locs,d.sheets].concat(P?[n(d.value)]:[],[d.crews,d.people,d.hrs,d.eqh])))},
+    {name:"Job Progress",rows:[["Job","Locations","Complete at start","Start %","Complete at end","End %","Change (points)"]].concat(R.progress.map(g=>[g.j.name,g.total,g.start,Math.round(g.sp*1000)/10,g.end,Math.round(g.ep*1000)/10,Math.round((g.ep-g.sp)*1000)/10]))},
     {name:"Locations Completed",rows:[["Completed","Job","Loc #","Street","ES pole","Ticket","Town","Marked by"]].concat(R.locs.map(l=>[fmtD(l.date),l.j.name,l.p.n==null?"":l.p.n,l.p.street||"",l.p.esPole||"",l.p.ticket||"",l.p.town||"",l.by]))},
     {name:"Units",rows:[["Job","Work type","Unit","Qty","Sheets"].concat(P?["Value (USD)"]:[])].concat(R.units.map(u=>[u.job,u.workType||"",u.item,u.qty,u.sheets.size].concat(P?[u.miss?"Not priced":n(u.ext)]:[])))},
     {name:"Unit Sheets",rows:[["Sheet","Work date","Job","Location","Crew","Status","Units"].concat(P?["Value (USD)"]:[])].concat(R.shRows.map(r=>[r.s.no||"",fmtD(r.date),r.j.name,r.loc,r.s.crew||"",ST_LABEL[r.s.status]||r.s.status||"",r.units].concat(P?[r.incomplete?"Not priced":n(r.total)]:[])))},
