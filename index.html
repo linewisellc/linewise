@@ -775,6 +775,11 @@ const ST={STA:"started",SUB:"submitted",RET:"returned",GF:"gf_approved",OK:"appr
 const ST_LABEL={started:"Started — not complete",submitted:"Awaiting CM signature",returned:"Returned to field",gf_approved:"Ready to bill",approved:"Ready to bill",invoiced:"Invoiced"};
 /* GF signature moves a sheet straight to Ready to bill; gf_approved is kept only for sheets approved under the old two-step flow */
 const isReady=d=>d.status===ST.OK||d.status===ST.GF;
+/* a location with a sheet on hold or returned to the field stays In progress: not complete, and none of its sheets go on an invoice */
+const shOnHold=s=>!!(s.hold&&s.hold.on);
+const locHeldSheets=(jobId,poleId,poleText)=>sheets().filter(x=>x.jobId===jobId&&!isTe(x)&&(poleId?x.poleId===poleId:(!x.poleId&&String(x.poleText||"").trim().toLowerCase()===String(poleText||"").trim().toLowerCase()))&&(x.status===ST.RET||shOnHold(x)));
+const locBlocked=s=>!isTe(s)&&(s.poleId||String(s.poleText||"").trim())?locHeldSheets(s.jobId,s.poleId,s.poleText).length>0:(s.status===ST.RET||shOnHold(s));
+const billable=s=>isReady(s)&&!locBlocked(s);
 const ST_CHIP={started:"c-req",submitted:"c-sch",returned:"c-bad",gf_approved:"c-done",approved:"c-done",invoiced:"c-stage"};
 const ST_ORDER=[ST.SUB,ST.RET,ST.STA,ST.GF,ST.OK,ST.INV];
 const ROLES={admin:"Admin",approver:"Billing approver",gf:"Construction Manager",crew:"General Foreman",viewer:"Viewer"};
@@ -1185,7 +1190,7 @@ function route(){
 window.addEventListener("hashchange",route);
 /* Payroll area: Payroll (T&E timesheets), Paysheets, UBL and Rates share one set of tabs; each tab keeps its own access rule */
 const payTabs=()=>[["timesheets","Payroll",canPayroll()],["paysheets","Paysheets",true],["invoices","Invoices",can.seeInvoices()],["ubl","UBL",canUbl()],["rates","Rates",canRates()]].filter(t=>t[2]);
-function payTabsBar(v){const t=payTabs();if(t.length<2)return;const rd=can.seeInvoices()?sheets().filter(isReady).length:0;const ts=canPayroll()?sheets().filter(s=>isTe(s)&&s.status===ST.SUB).length:0;
+function payTabsBar(v){const t=payTabs();if(t.length<2)return;const rd=can.seeInvoices()?sheets().filter(billable).length:0;const ts=canPayroll()?sheets().filter(s=>isTe(s)&&s.status===ST.SUB).length:0;
   main.insertAdjacentHTML("afterbegin",'<div class="subtabs" role="tablist" aria-label="Payroll" style="margin-bottom:16px">'+t.map(([h,l])=>'<button role="tab" type="button" data-pt="'+h+'" aria-selected="'+(h===v)+'">'+l+(h==="invoices"&&rd?' <span style="font-size:12px;margin-left:6px;padding:0 6px;border-radius:3px;background:var(--info-bg);color:var(--navy);letter-spacing:0">'+rd+"</span>":"")+(h==="timesheets"&&ts?' <span style="font-size:12px;margin-left:6px;padding:0 6px;border-radius:3px;background:var(--info-bg);color:var(--navy);letter-spacing:0">'+ts+"</span>":"")+"</button>").join("")+"</div>");
   main.querySelectorAll("[data-pt]").forEach(b=>b.onclick=()=>{location.hash=b.dataset.pt;});}
 /* Jobs area: the job list, Shutdowns, Dig Safe and Add Job share one set of tabs under Jobs */
@@ -1198,7 +1203,7 @@ function refresh(){
   if(!S.loaded)return;
   const set=(id,v)=>{const e=document.getElementById(id);if(e)e.textContent=v;};
   set("ct-jobs",jobs().filter(j=>!j.archived).length||"");
-  set("ct-ready",sheets().filter(isReady).length||"");set("ct-ts",canPayroll()&&sheets().filter(s=>isTe(s)&&s.status===ST.SUB).length||"");set("ct-sd",jobs().filter(j=>!j.archived).reduce((a,j)=>a+(j.poles||[]).filter(sdOn).length,0)||"");set("ct-ds",dsAlertCount()||"");
+  set("ct-ready",sheets().filter(billable).length||"");set("ct-ts",canPayroll()&&sheets().filter(s=>isTe(s)&&s.status===ST.SUB).length||"");set("ct-sd",jobs().filter(j=>!j.archived).reduce((a,j)=>a+(j.poles||[]).filter(sdOn).length,0)||"");set("ct-ds",dsAlertCount()||"");
   document.getElementById("btn-new").hidden=!can.newSheet();
   document.querySelectorAll("[data-nav=rates]").forEach(a=>a.hidden=!canRates());document.querySelectorAll("[data-nav=reports]").forEach(a=>a.hidden=!canReports());document.querySelectorAll("[data-nav=invoices]").forEach(a=>a.hidden=!can.seeInvoices());document.querySelectorAll("[data-nav=ubl]").forEach(a=>a.hidden=!canUbl());document.querySelectorAll("[data-nav=timesheets]").forEach(a=>a.hidden=!canPayroll());document.querySelectorAll("[data-nav=rosters]").forEach(a=>a.hidden=!canRosters()||role()==="crew");
   {const ctxJob=["job","jobedit","preflight"].includes(S.view)?jobById(S.docId):S.view==="sheet"?jobById((S.docs.get(S.docId)||{}).jobId):null;
@@ -1527,7 +1532,7 @@ function drawUbl(){
 /* ---------- location shutdown (on hold for a shutdown / scheduled day) ---------- */
 const sdOn=p=>!!(p&&p.shutdown&&p.shutdown.on);
 const canShutdown=j=>W()&&["admin","gf","crew"].includes(role())&&!(j&&j.archived);
-function locDone(j,p,mine){if(isTeJob(j))return!!p.teDone;if(p.completed)return true;const sh=mine.filter(s=>s.poleId===p.id);return!!(sh.length&&sh.every(s=>isReady(s)||s.status===ST.INV));}
+function locDone(j,p,mine){if(isTeJob(j))return!!p.teDone;const sh=mine.filter(s=>s.poleId===p.id);if(sh.some(s=>s.status===ST.RET||shOnHold(s)))return false;if(p.completed)return true;return!!(sh.length&&sh.every(s=>isReady(s)||s.status===ST.INV));}
 function progPct(st){const a=st.locs?Math.round(st.doneLocs/st.locs*100):0;const den=st.locs-st.shut;const b=den>0?Math.round(st.doneLocs/den*100):(st.locs?100:0);return{a,b};}
 const remN=st=>Math.max(0,st.locs-st.doneLocs);
 function remSub(st){return"of "+st.locs+" · "+st.doneLocs+" done"+(st.shut?" · "+st.shut+" on shutdown, "+Math.max(0,remN(st)-st.shut)+" workable":"");}
@@ -1544,6 +1549,7 @@ function workSt(j,p,sh){sh=sh||sheets().filter(s=>s.jobId===j.id&&s.poleId===p.i
   /* a status set by hand wins until something newer happens (a sheet sent to the CM, a completed date or the T&E Complete box) */
   const ev=[p.completedAt||(p.completed?p.completed+"T23:59:59Z":""),p.teDone&&p.teDone.at||""].concat(sh.filter(s=>s.status!==ST.STA).map(s=>s.submittedAt||s.createdAt||"")).filter(Boolean).sort().pop()||"";
   const man=p.work&&p.work.st&&(!ev||String(p.work.at)>=ev);
+  if(!te){const bl=sh.filter(s=>s.status===ST.RET||shOnHold(s));if(bl.length){const r=bl.some(s=>s.status===ST.RET);return{k:"started",lab:"In progress",chip:"c-req",sub:(r?"Returned to field":"On hold")+" · "+bl.map(s=>s.no).join(", "),blocked:true};}}
   if(!man&&(te?p.teDone:(p.completed||sh.some(s=>s.status!==ST.STA))))return{k:"done",lab:"Complete",chip:"c-done",sub:te?(p.teDone?fmtD(p.teDone.at):""):(p.completed?fmtD(p.completed):"Sheet submitted")};
   const sta=sh.filter(s=>s.status===ST.STA);const psd=sta.map(s=>s.poleSetDate).filter(Boolean).sort()[0]||"";
   if(man)return p.work.st==="started"?{k:"started",lab:"Started",chip:"c-req",sub:psd?"Pole set "+fmtD(psd):"Set by "+p.work.by,manual:true}:{k:"none",lab:"Not started",chip:"c-stage",sub:"Set by "+p.work.by,manual:true};
@@ -2181,7 +2187,7 @@ function openTemplateUpload(){
 /* ---------- invoices ---------- */
 function renderInvoices(){
   const all=invoices().sort((a,b)=>(a.status==="Draft"?0:1)-(b.status==="Draft"?0:1)||String(b.date).localeCompare(String(a.date))||String(b.no).localeCompare(String(a.no)));
-  const ready=sheets().filter(isReady);const jobIds=[...new Set(ready.map(s=>s.jobId))];
+  const ready=sheets().filter(billable);const jobIds=[...new Set(ready.map(s=>s.jobId))];
   main.innerHTML='<section class="jobhead"><div><h1>Invoices</h1><div class="meta">'+ready.length+" unit sheet"+(ready.length===1?"":"s")+" approved for invoice across "+jobIds.length+" job"+(jobIds.length===1?"":"s")+"</div></div></section>"+
     '<h2 class="sec">Ready to bill</h2><div class="tablebox"><table><thead><tr><th class="nosort">Job</th><th class="nosort">Customer</th><th class="nosort">Sheets</th><th class="nosort">Locations</th><th class="nosort">Work dates</th><th class="nosort num">Amount</th><th class="nosort">Check</th><th class="nosort"></th></tr></thead><tbody id="rb"></tbody></table></div>'+
     '<h2 class="sec">Invoices</h2><div class="tablebox"><table><thead><tr><th class="nosort">Invoice #</th><th class="nosort">Date</th><th class="nosort">Job</th><th class="nosort">Customer</th><th class="nosort">Locations</th><th class="nosort num">Total</th><th class="nosort">Status</th></tr></thead><tbody id="it"></tbody></table></div>';
@@ -2217,7 +2223,7 @@ function buildInvoice(sel){
   return{poles,errs:[...new Set(errs)],total:cents(poles.reduce((a,p)=>a+p.total,0)),period:dates.length?fmtD(dates[0])+(dates[dates.length-1]!==dates[0]?" – "+fmtD(dates[dates.length-1]):""):""};}
 function openInvoiceForm(presetJob){
   if(!can.invoice()){canSave();return;}
-  const ready=sheets().filter(isReady);
+  const ready=sheets().filter(billable);
   const jobIds=[...new Set(ready.map(s=>s.jobId))];
   if(!ready.length){toast("No sheets are approved for invoice yet.",5000);return;}
   const m=modal("Build invoice",'<fieldset style="grid-template-columns:1fr 1fr 1fr"><label class="f wide" for="if-job">Job<select id="if-job">'+jobIds.map(id=>{const j=jobById(id);return'<option value="'+esc(id)+'">'+esc(j?j.name:"(job removed)")+" ("+ready.filter(s=>s.jobId===id).length+" sheets)</option>";}).join("")+"</select></label>"+
@@ -2250,7 +2256,7 @@ function openInvoiceForm(presetJob){
     if(b.kind==="te"){const tdoc={kind:"te",no,date,jobId:j.id,jobName:j.name,customer:j.customer||(r&&r.customer)||"",terms:(r&&r.terms)||"",po:m.querySelector("#if-po").value.trim(),period:m.querySelector("#if-per").value.trim(),pkg:m.querySelector("#if-pkg").value.trim(),
         sheetIds:sel.map(s=>s.id),days:b.days,summary:b.summary,labor:b.labor,equipment:b.equipment,poles:[],total:b.total,status:"Draft",from:(r&&r.from)||[]};
       const tid=await createDoc("invoice",tdoc,"T&E invoice built: "+b.days.length+" day(s) · total "+money(b.total));if(!tid)return;const tf=[];
-      for(const s of sel){const ok=await commitDoc(s.id,x=>{if(!isReady(x))throw new Error(x.no+" is no longer ready to bill.");x.status=ST.INV;x.invoiceId=tid;x.invoiceNo=no;},"Added to invoice "+no,true);if(!ok)tf.push(s.no);}
+      for(const s of sel){const ok=await commitDoc(s.id,x=>{if(!isReady(x))throw new Error(x.no+" is no longer ready to bill.");if(locBlocked(Object.assign({id:s.id},x)))throw new Error(x.no+"\u2019s location has a sheet on hold or returned to the field.");x.status=ST.INV;x.invoiceId=tid;x.invoiceNo=no;},"Added to invoice "+no,true);if(!ok)tf.push(s.no);}
       closeOverlay();location.hash="inv-"+tid;if(tf.length)toast("Invoice created, but these timesheets could not be marked invoiced: "+tf.join(", ")+". Check them.",12000);else toast("Invoice "+no+" created");return;}
     b.poles.forEach(p=>{p.billBy=S.me.name;p.billDate=fmtD(date);});
     const doc={no,date,jobId:j.id,jobName:j.name,customer:j.customer||(r&&r.customer)||"",terms:(r&&r.terms)||"",po:m.querySelector("#if-po").value.trim(),period:m.querySelector("#if-per").value.trim(),pkg:m.querySelector("#if-pkg").value.trim(),
@@ -2258,7 +2264,7 @@ function openInvoiceForm(presetJob){
     const iid=await createDoc("invoice",doc,"Invoice built: "+b.poles.length+" pole(s) from "+sel.length+" sheet(s) · total "+money(b.total));
     if(!iid)return;
     const failed=[];
-    for(const s of sel){const ok=await commitDoc(s.id,x=>{if(!isReady(x))throw new Error(x.no+" is no longer ready to bill.");x.status=ST.INV;x.invoiceId=iid;x.invoiceNo=no;},"Added to invoice "+no,true);if(!ok)failed.push(s.no);}
+    for(const s of sel){const ok=await commitDoc(s.id,x=>{if(!isReady(x))throw new Error(x.no+" is no longer ready to bill.");if(locBlocked(Object.assign({id:s.id},x)))throw new Error(x.no+"\u2019s location has a sheet on hold or returned to the field.");x.status=ST.INV;x.invoiceId=iid;x.invoiceNo=no;},"Added to invoice "+no,true);if(!ok)failed.push(s.no);}
     closeOverlay();location.hash="inv-"+iid;
     if(failed.length)toast("Invoice created, but these sheets could not be marked invoiced: "+failed.join(", ")+". Check them.",12000);else toast("Invoice "+no+" created");
   });
