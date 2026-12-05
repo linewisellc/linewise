@@ -2,7 +2,7 @@
 
 General Foreman unit sheets → Construction Manager sign-off → billing → invoice, built around the Eversource MASTER Unit Invoice Template.
 
-Open it at https://pgpowerbilling.github.io/eversource-workflow/
+Open it at https://app.linewisellc.com/
 
 **Flow**
 1. **General Foreman** (login role `crew`) fills out the Crew Daily Unit Checklist on a phone or uploads filled sheets: date, crew/lead, AWC, WO #, FWO #, the location, quantities, before and after photos, and notes. They never see prices.
