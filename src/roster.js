@@ -131,7 +131,7 @@ function renderRoster(){
   const leadHead='<thead><tr><th>Role</th><th>Name</th><th class="num">ST</th><th class="num">OT</th><th class="num">DT</th><th class="num">Total</th></tr></thead>';
   main.innerHTML='<a class="back" href="'+back+'">← '+(role()==="crew"?"Overview":"Rosters")+"</a>"+
     '<section class="jobhead"><div><h1>Roster — '+esc(roDay(d.date))+(d.weather?" "+wxChip:"")+'</h1><div class="meta"><span>Created by General Foreman '+esc(d.gfName)+"</span>"+(st.id?"<span>Saved "+esc(fmtT((S.docs.get(st.id)||{}).updatedAt||""))+"</span>":'<span class="chip c-sch">Not saved yet</span>')+"</div></div>"+
-      '<div class="acts">'+(ed&&st.id?'<button class="btn" type="button" id="ro-del">Delete roster</button>':"")+"</div></section>"+
+      '<div class="acts">'+(st.id&&canRoExport()?'<button class="btn" type="button" id="ro-export">Export</button>':"")+(ed&&st.id?'<button class="btn" type="button" id="ro-del">Delete roster</button>':"")+"</div></section>"+
     '<div class="ro-wx'+(d.weather?" on":"")+'"><label class="chk" style="margin:0"><input type="checkbox" id="ro-wx"'+(d.weather?" checked":"")+(ed?"":" disabled")+'> <b>Inclement Weather Day</b></label><span class="sub">'+(d.weather?"Everyone is paid 2 ST hours and equipment is at 0 hours. Logged as an Inclement Weather Day.":"Tick if the crew was sent home for weather: pay changes to 2 ST hours.")+"</span></div>"+
     (showStart?'<section class="ro-crew ro-start"><h2 class="sec" style="margin:0 0 8px">Start this roster</h2>'+
       (prevs.length?'<div class="row-inline" style="gap:8px;flex-wrap:wrap;align-items:flex-end"><label class="f" style="flex:1 1 300px;margin:0">Copy a previous roster<select id="ro-from">'+prevs.map(r=>{const c=roCounts(r);return'<option value="'+esc(r.id)+'">'+esc(roDay(r.date))+" — "+c.crews+" crew"+(c.crews===1?"":"s")+", "+c.people+" people, "+c.equip+" equipment"+(r.weather?" (weather day)":"")+"</option>";}).join("")+'</select></label><button class="btn primary" type="button" id="ro-use">Use this roster</button></div>':'<p class="sub" style="margin:0 0 6px">No earlier rosters to copy yet.</p>')+
@@ -186,6 +186,7 @@ function renderRoster(){
     d.crews=(cp.crews||[]).map(c=>Object.assign(c,{id:newId("c-"),lead:clean(c.lead),workers:(c.workers||[]).map(clean),equip:(c.equip||[]).map(e=>Object.assign(e,{isNew:false}))}));
     if(!d.crews.length)d.crews=[roNewCrew()];applyHrs();st.started=true;redraw();
     toast("Copied from "+roDay(src.date)+": "+d.crews.length+" crew"+(d.crews.length===1?"":"s")+". Hours set to "+(d.weather?"2 ST":"8 ST + 2 OT")+".",5000);};
+  {const x=document.getElementById("ro-export");if(x)x.onclick=()=>openRosterExport({day:d.date,gf:d.gfKey});}
   const del=document.getElementById("ro-del");if(del)del.onclick=()=>{const pay=(S.index.rosterPay||{})[d.gfKey+"|"+weekMon(d.date)];
     confirmBox("Delete the roster for "+roDay(d.date)+"?",(pay?"The pay sheet already published for this week won't change until you republish it. ":"")+"This can't be undone.","Delete",async()=>{if(!canSave())return;
       await commitIndex(ix=>{delete ix.docs[st.id];},"Workflow: roster deleted");S.docs.delete(st.id);S.rEdit=null;toast("Roster deleted");location.hash=back.slice(1);},{danger:true});};
@@ -266,7 +267,7 @@ function roAdminSection(host){if(!host)return;const prof=(S.index&&S.index.profi
 function renderRosters(){
   const day=S.roDay||(S.roDay=todayStr());const list=rosters().filter(r=>r.date===day).sort((a,b)=>a.gfName.localeCompare(b.gfName));
   const tot=list.reduce((a,r)=>{const c=roCounts(r);a.crews+=c.crews;a.people+=c.people;a.equip+=c.equip;a.hrs+=c.hrs;return a;},{crews:0,people:0,equip:0,hrs:0});
-  main.innerHTML='<section class="jobhead"><div><h1>Daily rosters</h1><div class="meta"><span>Crews, workers, equipment and hours entered by each General Foreman</span></div></div>'+(isAdmin()?'<div class="acts"><button class="btn" type="button" id="rs-people">Add people from a pay sheet</button></div>':"")+'</section>'+
+  main.innerHTML='<section class="jobhead"><div><h1>Daily rosters</h1><div class="meta"><span>Crews, workers, equipment and hours entered by each General Foreman</span></div></div>'+(isAdmin()||canRoExport()?'<div class="acts">'+(canRoExport()?'<button class="btn" type="button" id="rs-export">Export rosters</button>':"")+(isAdmin()?'<button class="btn" type="button" id="rs-people">Add people from a pay sheet</button>':"")+'</div>':"")+'</section>'+
     '<div class="filters"><button class="btn sm" type="button" data-d="-1" aria-label="Previous day">‹</button><input type="date" id="rs-day" value="'+esc(day)+'" aria-label="Day"><button class="btn sm" type="button" data-d="1" aria-label="Next day">›</button>'+(day!==todayStr()?'<button class="btn sm" type="button" data-d="0">Today</button>':"")+'<span class="count"><b>'+esc(roDay(day))+"</b> · "+list.length+" roster"+(list.length===1?"":"s")+" · "+tot.crews+" crews · "+tot.people+" people · "+tot.equip+" equipment · "+fmtN(tot.hrs)+" labor hrs</span></div>"+
     (list.length?list.map(r=>'<section class="ro-crew"><div class="ro-ch"><h2 class="sec" style="margin:0">'+esc(r.gfName)+(r.weather?" "+wxChip:"")+'</h2><button class="btn sm" type="button" data-open="'+esc(r.id)+'">'+(canRoEdit(r.gfKey)?"Open / edit":"Open")+"</button></div>"+
       (roNorm(r),"")+'<p style="margin:0 0 6px"><b>General Foreman:</b> '+esc((r.gf||{}).name||"—")+(r.gf?' <span class="sub">('+fmtN(r.gf.st)+" ST / "+fmtN(r.gf.ot)+" OT / "+fmtN(r.gf.dt)+" DT)</span>":"")+' &nbsp; <b>Foreman:</b> '+esc((r.foreman||{}).name||"—")+(r.foreman?' <span class="sub">('+fmtN(r.foreman.st)+" ST / "+fmtN(r.foreman.ot)+" OT / "+fmtN(r.foreman.dt)+" DT)</span>":"")+"</p>"+
@@ -279,6 +280,7 @@ function renderRosters(){
     '<h2 class="sec">Week by General Foreman</h2><div id="rs-wk"></div>';
   main.querySelectorAll("[data-d]").forEach(b=>b.onclick=()=>{const n=+b.dataset.d;S.roDay=n?addDays(day,n):todayStr();renderRosters();});
   {const b=document.getElementById("rs-people");if(b)b.onclick=openPeopleImport;}
+  {const b=document.getElementById("rs-export");if(b)b.onclick=()=>openRosterExport({day});}
   document.getElementById("rs-day").onchange=e=>{if(e.target.value){S.roDay=e.target.value;renderRosters();}};
   main.querySelectorAll("[data-open]").forEach(b=>b.onclick=()=>{location.hash="roster-"+b.dataset.open;});
   roAdminSection(document.getElementById("rs-wk"));}

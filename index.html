@@ -3166,7 +3166,7 @@ function renderRoster(){
   const leadHead='<thead><tr><th>Role</th><th>Name</th><th class="num">ST</th><th class="num">OT</th><th class="num">DT</th><th class="num">Total</th></tr></thead>';
   main.innerHTML='<a class="back" href="'+back+'">← '+(role()==="crew"?"Overview":"Rosters")+"</a>"+
     '<section class="jobhead"><div><h1>Roster — '+esc(roDay(d.date))+(d.weather?" "+wxChip:"")+'</h1><div class="meta"><span>Created by General Foreman '+esc(d.gfName)+"</span>"+(st.id?"<span>Saved "+esc(fmtT((S.docs.get(st.id)||{}).updatedAt||""))+"</span>":'<span class="chip c-sch">Not saved yet</span>')+"</div></div>"+
-      '<div class="acts">'+(ed&&st.id?'<button class="btn" type="button" id="ro-del">Delete roster</button>':"")+"</div></section>"+
+      '<div class="acts">'+(st.id&&canRoExport()?'<button class="btn" type="button" id="ro-export">Export</button>':"")+(ed&&st.id?'<button class="btn" type="button" id="ro-del">Delete roster</button>':"")+"</div></section>"+
     '<div class="ro-wx'+(d.weather?" on":"")+'"><label class="chk" style="margin:0"><input type="checkbox" id="ro-wx"'+(d.weather?" checked":"")+(ed?"":" disabled")+'> <b>Inclement Weather Day</b></label><span class="sub">'+(d.weather?"Everyone is paid 2 ST hours and equipment is at 0 hours. Logged as an Inclement Weather Day.":"Tick if the crew was sent home for weather: pay changes to 2 ST hours.")+"</span></div>"+
     (showStart?'<section class="ro-crew ro-start"><h2 class="sec" style="margin:0 0 8px">Start this roster</h2>'+
       (prevs.length?'<div class="row-inline" style="gap:8px;flex-wrap:wrap;align-items:flex-end"><label class="f" style="flex:1 1 300px;margin:0">Copy a previous roster<select id="ro-from">'+prevs.map(r=>{const c=roCounts(r);return'<option value="'+esc(r.id)+'">'+esc(roDay(r.date))+" — "+c.crews+" crew"+(c.crews===1?"":"s")+", "+c.people+" people, "+c.equip+" equipment"+(r.weather?" (weather day)":"")+"</option>";}).join("")+'</select></label><button class="btn primary" type="button" id="ro-use">Use this roster</button></div>':'<p class="sub" style="margin:0 0 6px">No earlier rosters to copy yet.</p>')+
@@ -3221,6 +3221,7 @@ function renderRoster(){
     d.crews=(cp.crews||[]).map(c=>Object.assign(c,{id:newId("c-"),lead:clean(c.lead),workers:(c.workers||[]).map(clean),equip:(c.equip||[]).map(e=>Object.assign(e,{isNew:false}))}));
     if(!d.crews.length)d.crews=[roNewCrew()];applyHrs();st.started=true;redraw();
     toast("Copied from "+roDay(src.date)+": "+d.crews.length+" crew"+(d.crews.length===1?"":"s")+". Hours set to "+(d.weather?"2 ST":"8 ST + 2 OT")+".",5000);};
+  {const x=document.getElementById("ro-export");if(x)x.onclick=()=>openRosterExport({day:d.date,gf:d.gfKey});}
   const del=document.getElementById("ro-del");if(del)del.onclick=()=>{const pay=(S.index.rosterPay||{})[d.gfKey+"|"+weekMon(d.date)];
     confirmBox("Delete the roster for "+roDay(d.date)+"?",(pay?"The pay sheet already published for this week won't change until you republish it. ":"")+"This can't be undone.","Delete",async()=>{if(!canSave())return;
       await commitIndex(ix=>{delete ix.docs[st.id];},"Workflow: roster deleted");S.docs.delete(st.id);S.rEdit=null;toast("Roster deleted");location.hash=back.slice(1);},{danger:true});};
@@ -3301,7 +3302,7 @@ function roAdminSection(host){if(!host)return;const prof=(S.index&&S.index.profi
 function renderRosters(){
   const day=S.roDay||(S.roDay=todayStr());const list=rosters().filter(r=>r.date===day).sort((a,b)=>a.gfName.localeCompare(b.gfName));
   const tot=list.reduce((a,r)=>{const c=roCounts(r);a.crews+=c.crews;a.people+=c.people;a.equip+=c.equip;a.hrs+=c.hrs;return a;},{crews:0,people:0,equip:0,hrs:0});
-  main.innerHTML='<section class="jobhead"><div><h1>Daily rosters</h1><div class="meta"><span>Crews, workers, equipment and hours entered by each General Foreman</span></div></div>'+(isAdmin()?'<div class="acts"><button class="btn" type="button" id="rs-people">Add people from a pay sheet</button></div>':"")+'</section>'+
+  main.innerHTML='<section class="jobhead"><div><h1>Daily rosters</h1><div class="meta"><span>Crews, workers, equipment and hours entered by each General Foreman</span></div></div>'+(isAdmin()||canRoExport()?'<div class="acts">'+(canRoExport()?'<button class="btn" type="button" id="rs-export">Export rosters</button>':"")+(isAdmin()?'<button class="btn" type="button" id="rs-people">Add people from a pay sheet</button>':"")+'</div>':"")+'</section>'+
     '<div class="filters"><button class="btn sm" type="button" data-d="-1" aria-label="Previous day">‹</button><input type="date" id="rs-day" value="'+esc(day)+'" aria-label="Day"><button class="btn sm" type="button" data-d="1" aria-label="Next day">›</button>'+(day!==todayStr()?'<button class="btn sm" type="button" data-d="0">Today</button>':"")+'<span class="count"><b>'+esc(roDay(day))+"</b> · "+list.length+" roster"+(list.length===1?"":"s")+" · "+tot.crews+" crews · "+tot.people+" people · "+tot.equip+" equipment · "+fmtN(tot.hrs)+" labor hrs</span></div>"+
     (list.length?list.map(r=>'<section class="ro-crew"><div class="ro-ch"><h2 class="sec" style="margin:0">'+esc(r.gfName)+(r.weather?" "+wxChip:"")+'</h2><button class="btn sm" type="button" data-open="'+esc(r.id)+'">'+(canRoEdit(r.gfKey)?"Open / edit":"Open")+"</button></div>"+
       (roNorm(r),"")+'<p style="margin:0 0 6px"><b>General Foreman:</b> '+esc((r.gf||{}).name||"—")+(r.gf?' <span class="sub">('+fmtN(r.gf.st)+" ST / "+fmtN(r.gf.ot)+" OT / "+fmtN(r.gf.dt)+" DT)</span>":"")+' &nbsp; <b>Foreman:</b> '+esc((r.foreman||{}).name||"—")+(r.foreman?' <span class="sub">('+fmtN(r.foreman.st)+" ST / "+fmtN(r.foreman.ot)+" OT / "+fmtN(r.foreman.dt)+" DT)</span>":"")+"</p>"+
@@ -3314,6 +3315,7 @@ function renderRosters(){
     '<h2 class="sec">Week by General Foreman</h2><div id="rs-wk"></div>';
   main.querySelectorAll("[data-d]").forEach(b=>b.onclick=()=>{const n=+b.dataset.d;S.roDay=n?addDays(day,n):todayStr();renderRosters();});
   {const b=document.getElementById("rs-people");if(b)b.onclick=openPeopleImport;}
+  {const b=document.getElementById("rs-export");if(b)b.onclick=()=>openRosterExport({day});}
   document.getElementById("rs-day").onchange=e=>{if(e.target.value){S.roDay=e.target.value;renderRosters();}};
   main.querySelectorAll("[data-open]").forEach(b=>b.onclick=()=>{location.hash="roster-"+b.dataset.open;});
   roAdminSection(document.getElementById("rs-wk"));}
@@ -4067,6 +4069,59 @@ function openMoveUnits(d){const others=dupUnitSheets(d.jobId).filter(x=>x.id!==d
 /* a sheet entered twice: its units are on another sheet at the same location, so it needs no CM signature and is never billed */
 function toDup(x,of){x.status=ST.DUP;x.dupOf=of;x.gfAt="";x.gfBy="";x.gfSig=null;x.billAt="";x.billBy="";}
 async function markDup(s,of){return commitDoc(s.id,x=>{if((x.lines||[]).length)throw new Error((x.no||"This sheet")+" still has units.");if(x.status===ST.INV)throw new Error((x.no||"This sheet")+" is invoiced.");toDup(x,of);},"Marked Entered twice (units on "+of+"); no CM signature needed",true);}
+
+/* ---------- Roster export (Admin + Construction Manager): one day or a whole week of daily rosters → Excel workbook ---------- */
+const canRoExport=()=>["admin","gf"].includes(role());
+const RO_FORMATS=[{id:"linewise",name:"Linewise roster (Excel)"}];
+function roExportRows(list,week,days){
+  const people=[],equip=[];const tot={rosters:list.length,crews:0,st:0,ot:0,dt:0,eqh:0,wx:0};const ppl=new Set(),units=new Set();
+  list.forEach(r=>{roNorm(r);const crews=r.crews||[];const supArea=(crews.find(c=>c.area)||{}).area||"";const supJ=crews.map(c=>c.jobId).find(Boolean)||"";
+    const jn=id=>{const j=id?jobById(id):null;return j?j.name+(isTeJob(j)?" (T&E)":isRoJob(j)?" (roster only)":""):"";};
+    const wx=r.weather?"Yes":"";if(r.weather)tot.wx++;tot.crews+=crews.length;
+    const addP=(w,crew,pos,area,job)=>{if(!w||!w.name)return;const st=roNum(w.st),ot=roNum(w.ot),dt=roNum(w.dt);tot.st+=st;tot.ot+=ot;tot.dt+=dt;ppl.add(w.name.toLowerCase());
+      people.push({date:r.date,gf:r.gfName,crew,pos,name:w.name,cls:w.role||"",area,job,st,ot,dt,wx});};
+    const addE=(e,crew,area,job)=>{if(!e||!e.desc)return;const h=roNum(e.h);tot.eqh+=h;units.add(teNorm(e.desc)+"#"+(e.unitNo||""));
+      equip.push([fmtD(r.date),roDay(r.date).slice(0,3),r.gfName,crew,e.desc,e.unitNo||"",(e.items||[]).filter(Boolean).join(" + "),area,job,h,wx]);};
+    addP(r.gf,"Supervision","General Foreman",supArea,jn(supJ));addP(r.foreman,"Supervision","Foreman",supArea,jn(supJ));
+    (r.gfEquip||[]).forEach(e=>addE(e,"General Foreman vehicle",supArea,jn(supJ)));(r.fmEquip||[]).forEach(e=>addE(e,"Foreman vehicle",supArea,jn(supJ)));
+    crews.forEach((c,ci)=>{const cn="Crew "+(ci+1);addP(c.lead,cn,"Lead Lineman",c.area||"",jn(c.jobId));(c.workers||[]).forEach(w=>addP(w,cn,"Crew member",c.area||"",jn(c.jobId)));(c.equip||[]).forEach(e=>addE(e,cn,c.area||"",jn(c.jobId)));});});
+  tot.people=ppl.size;tot.units=units.size;
+  const P=[["Date","Day","General Foreman","Crew","Position","Name","Classification","Work area","Job","ST","OT","DT","Total hrs","Weather day"]].concat(people.map(p=>[fmtD(p.date),roDay(p.date).slice(0,3),p.gf,p.crew,p.pos,p.name,p.cls,p.area,p.job,p.st,p.ot,p.dt,p.st+p.ot+p.dt,p.wx]));
+  const E=[["Date","Day","General Foreman","Assigned to","Equipment","Unit #","Rate item","Work area","Job","Hours","Weather day"]].concat(equip);
+  let Wk=null;
+  if(week){const m=new Map();people.forEach(p=>{const k=p.gf+"|"+p.name.toLowerCase();const x=m.get(k)||{gf:p.gf,name:p.name,cls:p.cls,pos:p.pos,d:days.map(()=>0),st:0,ot:0,dt:0,n:new Set()};
+      const i=days.indexOf(p.date);if(i>=0)x.d[i]+=p.st+p.ot+p.dt;x.st+=p.st;x.ot+=p.ot;x.dt+=p.dt;if(p.st+p.ot+p.dt>0)x.n.add(p.date);m.set(k,x);});
+    const ord={"General Foreman":0,"Foreman":1,"Lead Lineman":2,"Crew member":3};
+    Wk=[["General Foreman","Name","Classification"].concat(days.map(d=>roDay(d)),["ST","OT","DT","Total hrs","Days worked"])].concat([...m.values()].sort((a,b)=>a.gf.localeCompare(b.gf)||ord[a.pos]-ord[b.pos]||a.name.localeCompare(b.name)).map(x=>[x.gf,x.name,x.cls].concat(x.d,[x.st,x.ot,x.dt,x.st+x.ot+x.dt,x.n.size])));}
+  return{P,E,Wk,tot};}
+async function roExport(o){
+  const days=o.week?roWeekDays(weekMon(o.day)):[o.day];
+  const list=rosters().filter(r=>days.includes(r.date)&&(!o.gf||r.gfKey===o.gf)).sort((a,b)=>a.date.localeCompare(b.date)||a.gfName.localeCompare(b.gfName));
+  if(!list.length)throw new Error("No rosters for "+(o.week?"the week of "+fmtD(days[0]):roDay(o.day))+(o.gf?" for "+roGfName(o.gf):"")+".");
+  const R=roExportRows(list,o.week,days);const T=R.tot;const gfN=o.gf?roGfName(o.gf):"";
+  const range=o.week?fmtD(days[0])+" – "+fmtD(days[days.length-1]):roDay(o.day);
+  const sum=[[o.week?"Weekly Roster":"Daily Roster",""],["Dates",range],["General Foreman",gfN||"All General Foremen"],["Exported by",S.me.name],["Exported at",fmtT(new Date().toISOString())],["",""],
+    ["Rosters",T.rosters],["Crews",T.crews],["People",T.people],["ST hours",T.st],["OT hours",T.ot],["DT hours",T.dt],["Total labor hours",T.st+T.ot+T.dt],["Equipment units",T.units],["Equipment hours",T.eqh],["Inclement Weather Days",T.wx],["",""],
+    ["Includes","General Foremen, Foremen and every crew member on the saved daily rosters"],["Source","Linewise © 2026 LINEWISE L.L.C. · Licensed to P&G Power Co."]];
+  const book=[{name:"Summary",rows:sum},{name:"Roster",rows:R.P}].concat(R.Wk?[{name:"Weekly Hours",rows:R.Wk}]:[],[{name:"Equipment",rows:R.E}]);
+  const bytes=await xbBook(book);
+  const fname=("Rosters "+(o.week?"week of "+days[0]:o.day)+(gfN?" - "+gfN:"")).replace(/[\\/:*?"<>|]+/g," ")+".xlsx";
+  download(new Blob([bytes],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}),fname);
+  return{fname,T};}
+function openRosterExport(o){o=o||{};if(!canRoExport())return;
+  const day=o.day||S.roDay||todayStr();const ws=weekMon(day);const wd=roWeekDays(ws);
+  const gfs=()=>{const m=new Map();rosters().filter(r=>wd.includes(r.date)).forEach(r=>m.set(r.gfKey,r.gfName));return[...m.entries()].sort((a,b)=>a[1].localeCompare(b[1]));};
+  const g=gfs();
+  const m=modal("Export rosters",
+    '<fieldset><legend>Range</legend><label class="chk"><input type="radio" name="rx-r" value="day"'+(o.week?"":" checked")+'> <b>One day</b> — '+esc(roDay(day))+'</label><label class="chk"><input type="radio" name="rx-r" value="week"'+(o.week?" checked":"")+'> <b>Whole week</b> — '+esc(fmtD(ws))+" – "+esc(fmtD(wd[wd.length-1]))+"</label></fieldset>"+
+    '<label class="f" for="rx-gf">General Foreman<select id="rx-gf"><option value="">All General Foremen</option>'+g.map(([k,n])=>'<option value="'+esc(k)+'"'+(k===o.gf?" selected":"")+">"+esc(n)+"</option>").join("")+"</select></label>"+
+    '<label class="f" for="rx-fmt">Format<select id="rx-fmt">'+RO_FORMATS.map(f=>'<option value="'+f.id+'">'+esc(f.name)+"</option>").join("")+"</select></label>"+
+    '<p class="sub" style="margin:4px 0 0">Tabs: Summary, Roster (every person with hours), '+'Weekly Hours (week only) and Equipment. Customer formats for Eversource, NIPSCO and DTE are added once their templates are loaded.</p><p class="sub" id="rx-n" style="margin:6px 0 0"></p>',
+    '<button class="btn" type="button" data-x>Cancel</button><button class="btn primary" type="button" id="rx-go">Export to Excel</button>');
+  const cur=()=>({day,week:m.querySelector('input[name="rx-r"]:checked').value==="week",gf:m.querySelector("#rx-gf").value});
+  const cnt=()=>{const c=cur();const ds=c.week?wd:[day];const n=rosters().filter(r=>ds.includes(r.date)&&(!c.gf||r.gfKey===c.gf)).length;m.querySelector("#rx-n").textContent=n+" roster"+(n===1?"":"s")+" in this export";m.querySelector("#rx-go").disabled=!n;};
+  m.querySelectorAll('input[name="rx-r"]').forEach(x=>x.onchange=cnt);m.querySelector("#rx-gf").onchange=cnt;cnt();
+  m.querySelector("#rx-go").onclick=e=>busyRun(e.target,m,async()=>{const r=await roExport(cur());closeOverlay();toast("Exported "+r.T.rosters+" roster"+(r.T.rosters===1?"":"s")+": "+r.fname,6000);});}
 
 initLogin();
 window.__wf={markDup,moveUnits,S,priceSheet,buildInvoice,priceTe,sheets,roCounts,roAggregate,roWeekDays,rosters,exportTemplate,rpBuild,jobs,unitMap};
