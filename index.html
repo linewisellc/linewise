@@ -3047,7 +3047,7 @@ const roWeekDays=ws=>[0,1,2,3,4,5].map(i=>addDays(ws,i));
 const roOf=(gfKey,date)=>rosters().find(r=>r.gfKey===gfKey&&r.date===date);
 const roWeek=(gfKey,ws)=>{const days=roWeekDays(ws);return rosters().filter(r=>r.gfKey===gfKey&&days.includes(r.date)).sort((a,b)=>a.date.localeCompare(b.date));};
 const canRoEdit=gfKey=>W()&&(role()==="crew"?gfKey===S.myKey:["admin","approver"].includes(role()));
-const roDay=iso=>TE_DAYS[(new Date(iso+"T12:00:00Z").getUTCDay()+6)%7]+" "+fmtD(iso);
+const roDay=iso=>["Mon","Tue","Wed","Thu","Fri","Sat","Sun"][(new Date(iso+"T12:00:00Z").getUTCDay()+6)%7]+" "+fmtD(iso);
 const roNum=v=>{const n=Number(v);return isFinite(n)?n:0;};
 function roCounts(r){const ppl=new Set(),eq=new Set();let hrs=0;roPeople(r).forEach(w=>{ppl.add(w.name.toLowerCase());hrs+=roNum(w.st)+roNum(w.ot)+roNum(w.dt);});roAllEq(r).forEach(e=>eq.add(e.desc+"#"+e.unitNo));return{crews:(r.crews||[]).length,people:ppl.size,equip:eq.size,hrs};}
 /* equipment units known to the company: saved units + every unit seen on a weekly timesheet */
