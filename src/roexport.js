@@ -25,6 +25,19 @@ function evDayRows(list){const rows=[],warn=[];let s=0,n=0;
       if(eq.length>ppl.length)warn.push(gfN+" Crew "+(ci+1)+": "+(eq.length-ppl.length)+" more vehicle"+(eq.length-ppl.length===1?"":"s")+" than people; "+eq.slice(ppl.length).map(roVehTxt).join(", ")+" not listed.");});});
   if(s>15)warn.push("More than 15 support crews (S1–S15); Eversource's Crew ID list stops at S15.");if(n>15)warn.push("More than 15 line crews; Eversource's Crew ID list stops at 15.");
   return{rows,warn,crews:n,support:s};}
+/* Eversource's own roster workbook, loaded once by an Admin: the export fills its Validated Roster tab so the file matches exactly */
+const evTpl=()=>((S.index&&S.index.roTpl)||{}).eversource||null;
+async function evTplBuf(){const tp=evTpl();if(!tp)return null;let b;if(hasToken()){const f=await ghGet("data/files/"+tp.file);if(!f)throw new Error("The Eversource roster template file is missing. Load it again.");b=JSON.parse(f.text);}else b=await pagesGet("data/files/"+tp.file);return unb64((await decJson(S.dek,b)).b64);}
+async function evLoadTpl(file){if(!/\.(xlsm|xlsx)$/i.test(file.name))throw new Error("Pick the Eversource roster workbook (.xlsm or .xlsx).");
+  const c=await TMPL.cells(await file.arrayBuffer(),"Validated Roster").catch(()=>{throw new Error("That file has no \u201cValidated Roster\u201d tab.");});
+  const hd=["B29","C29","D29","H29","L29","N29"].map(r=>String(c.v.get(r)||"").trim());
+  if(hd.join("|")!=="Crew Type|Crew ID|First Name|Member Type|Vehicle Type|Supervisor Name")throw new Error("The Validated Roster tab doesn't have the expected headings in row 29 (Crew Type, Crew ID, First Name …).");
+  if(!canSave())return false;const meta=await storePackage(file);
+  await commitIndex(ix=>{ix.roTpl=ix.roTpl||{};ix.roTpl.eversource={file:meta.file,name:file.name,at:meta.at,by:S.me.name};},"Workflow: Eversource roster template");return true;}
+const EV_MAXROWS=258; /* the template's people rows: 32 to 289 */
+async function evFillTpl(day,list){const buf=await evTplBuf();const R=evDayRows(list);if(R.rows.length>EV_MAXROWS)throw new Error("The Eversource roster holds "+EV_MAXROWS+" people; this day has "+R.rows.length+".");
+  const ed={};const cols="BCDEFGHIJKLMNOPQR".split("");R.rows.forEach((r,i)=>cols.forEach((c,k)=>{if(c==="P")return;const v=r[k];if(v!==""&&v!=null)ed[c+(32+i)]=v;}));
+  const out=await TMPL.fillCells(buf,"Validated Roster",ed);return{bytes:out,R};}
 function evSheet(day,list){const R=evDayRows(list);const out=[];
   out.push(["Eversource Validated Roster — "+roDay(day)]);
   out.push(["","How to use: copy cells B32 to R"+(31+R.rows.length)+" and paste them (Paste Values) into the Validated Roster sheet of the Eversource file, starting at cell B32."]);
@@ -50,6 +63,8 @@ async function roExportFile(o){
   const list=rosters().filter(r=>days.includes(r.date)&&(!o.gf||r.gfKey===o.gf)).sort((a,b)=>a.date.localeCompare(b.date)||a.gfName.localeCompare(b.gfName));
   if(!list.length)throw new Error("No rosters for "+(o.week?"the week of "+fmtD(days[0]):roDay(o.day))+(o.gf?" for "+roGfName(o.gf):"")+".");
   if(o.fmt==="eversource"){const gfN=o.gf?roGfName(o.gf):"";const range=o.week?fmtD(days[0])+" – "+fmtD(days[days.length-1]):roDay(o.day);const gfs=[...new Set(list.map(r=>r.gfName))].sort();
+    if(evTpl()&&!o.week){const F=await evFillTpl(o.day,list);const fname=("Eversource Storm Roster "+o.day+(gfN?" - "+gfN:"")).replace(/[\\/:*?"<>|]+/g," ")+(/\.xlsx$/i.test(evTpl().name)?".xlsx":".xlsm");
+      return{bytes:F.bytes,fname,mime:/\.xlsx$/i.test(fname)?"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":"application/vnd.ms-excel.sheet.macroEnabled.12",T:{rosters:list.length,crews:F.R.crews,people:F.R.rows.length},range,gfs,gfN,warn:F.R.warn};}
     const book=[];let ppl=0,crews=0;days.forEach(d=>{const L=list.filter(r=>r.date===d);if(!L.length)return;const E=evSheet(d,L);ppl+=E.R.rows.length;crews+=E.R.crews;book.push({name:o.week?"Validated Roster "+roDay(d).slice(0,3)+" "+d.slice(5):"Validated Roster",rows:E.rows});});
     const bytes=await xbBook(book);const fname=("Eversource Validated Roster "+(o.week?"week of "+days[0]:o.day)+(gfN?" - "+gfN:"")).replace(/[\\/:*?"<>|]+/g," ")+".xlsx";
     return{bytes,fname,T:{rosters:list.length,crews,people:ppl},range,gfs,gfN};}
@@ -61,7 +76,7 @@ async function roExportFile(o){
   const bytes=await xbBook([{name:"Roster",rows:R.rows},{name:"Summary",rows:sum}]);
   const fname=("Roster "+(o.week?"week of "+days[0]:o.day)+(gfN?" - "+gfN:"")).replace(/[\\/:*?"<>|]+/g," ")+".xlsx";
   return{bytes,fname,T,range,gfs,gfN};}
-async function roExport(o){const f=await roExportFile(o);download(new Blob([f.bytes],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}),f.fname);return f;}
+async function roExport(o){const f=await roExportFile(o);download(new Blob([f.bytes],{type:f.mime||"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}),f.fname);return f;}
 /* ---------- roster email: a Power Automate flow on Linewise's Microsoft 365 sends from rosters@linewisellc.com ---------- */
 const roMail=()=>(S.index&&S.index.rosterMail)||null;
 const RO_EMAIL_RX=/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/;
@@ -93,7 +108,7 @@ function openRosterExport(o){o=o||{};if(!canRoExport())return;
     '<fieldset><legend>Range</legend><label class="chk"><input type="radio" name="rx-r" value="day"'+(o.week?"":" checked")+'> <b>One day</b> — <span id="rx-dl"></span></label><label class="chk"><input type="radio" name="rx-r" value="week"'+(o.week?" checked":"")+'> <b>Whole week</b> — <span id="rx-wl"></span></label></fieldset>'+
     '<label class="f" for="rx-gf">General Foreman<select id="rx-gf"></select></label>'+
     '<label class="f" for="rx-fmt">Format<select id="rx-fmt">'+RO_FORMATS.map(f=>'<option value="'+f.id+'">'+esc(f.name)+"</option>").join("")+"</select></label>"+
-    '<p class="sub" id="rx-desc" style="margin:4px 0 0"></p><p id="rx-n" style="margin:6px 0 0"></p>'+
+    '<p class="sub" id="rx-desc" style="margin:4px 0 0"></p><div id="rx-tpl" style="margin:6px 0 0"></div><p id="rx-n" style="margin:6px 0 0"></p>'+
     '<fieldset style="margin-top:10px"><legend>Email it</legend>'+(cfg&&cfg.url?'<label class="f" for="rx-to">Send to (separate addresses with commas)<input id="rx-to" type="text" inputmode="email" autocomplete="off" placeholder="name@company.com, other@company.com"></label><label class="f" for="rx-note">Message (optional)<textarea id="rx-note" rows="2"></textarea></label><p class="sub" style="margin:0">Sent from rosters@linewisellc.com with the roster attached.</p>':
       '<p class="sub" style="margin:0">Email isn\'t set up yet.'+(isAdmin()?"":" Ask an Admin to set it up.")+"</p>")+(isAdmin()?'<button class="btn sm" type="button" id="rx-setup" style="margin-top:6px">Email setup</button>':"")+"</fieldset>",
     '<button class="btn" type="button" data-x>Cancel</button>'+(cfg&&cfg.url?'<button class="btn" type="button" id="rx-mail">Email roster</button>':"")+'<button class="btn primary" type="button" id="rx-go">Export to Excel</button>');
@@ -110,11 +125,17 @@ function openRosterExport(o){o=o||{};if(!canRoExport())return;
   const lab=()=>{const w=wk();md.querySelector("#rx-dl").textContent=roDay(day);md.querySelector("#rx-wl").textContent=fmtD(w[0])+" – "+fmtD(w[w.length-1]);};
   md.querySelector("#rx-day").onchange=e=>{if(!e.target.value)return;day=e.target.value;lab();cnt();};
   gsel.onchange=()=>{gfPick=gsel.value;cnt();};
-  const desc=()=>{md.querySelector("#rx-desc").textContent=md.querySelector("#rx-fmt").value==="eversource"?"Eversource Contractor Storm Crew Roster, Validated Roster sheet: same columns (B to R) and rows (people from row 32), ready to copy and paste. Each GF and Foreman is a support crew (S1, S2 …); each crew is Contractor Line 1, 2 …; Lead Lineman = Working Foreman; Supervisor = the General Foreman; the crew's trucks go on its people in order with the unit # as the plate. Phone, gender and lodging are left blank. A week gives one tab per day.":"Crew layout only: the General Foreman, Foreman, and each crew's Lead Lineman and members with their classification, work area and job. No hours or equipment.";};
-  md.querySelector("#rx-fmt").onchange=desc;desc();
+  const tplBox=()=>{const b=md.querySelector("#rx-tpl");const ev=md.querySelector("#rx-fmt").value==="eversource";const wr=md.querySelector('input[name="rx-r"][value="week"]');
+    if(!ev){b.innerHTML="";return;}const tp=evTpl();
+    b.innerHTML=(tp?'<p class="sub" style="margin:0"><b>Eversource template:</b> '+esc(tp.name)+" · loaded "+esc(fmtT(tp.at))+" by "+esc(tp.by)+". The export is this workbook with the Validated Roster filled in.</p>":'<p class="sub" style="margin:0"><b>No Eversource template loaded.</b> The export uses the same columns and rows, ready to copy and paste. '+(isAdmin()?"Load Eversource\'s roster workbook to get their exact file.":"An Admin can load Eversource\'s workbook to get their exact file.")+"</p>")+
+      (isAdmin()?'<label class="btn sm" style="margin-top:6px;cursor:pointer">'+(tp?"Replace Eversource template":"Load Eversource template")+'<input type="file" id="rx-tplf" accept=".xlsm,.xlsx" hidden></label>':"");
+    const fi=b.querySelector("#rx-tplf");if(fi)fi.onchange=async ev2=>{const f=ev2.target.files[0];ev2.target.value="";if(!f)return;try{toast("Checking "+f.name+"…");if(await evLoadTpl(f)){toast("Eversource template saved: "+f.name,5000);tplBox();desc();}}catch(x){toast(errText(x),8000);}};
+    if(tp&&wr){if(wr.checked){md.querySelector('input[name="rx-r"][value="day"]').checked=true;cnt();}wr.disabled=true;}else if(wr)wr.disabled=false;};
+  const desc=()=>{md.querySelector("#rx-desc").textContent=md.querySelector("#rx-fmt").value==="eversource"?(evTpl()?"Eversource's own roster workbook with the Validated Roster tab filled in (one day at a time). ":"Eversource Validated Roster columns (B to R) and rows (people from row 32), ready to copy and paste; a week gives one tab per day. ")+"Each GF and Foreman is a support crew (S1, S2 …); each crew is Contractor Line 1, 2 …; Lead Lineman = Working Foreman; Supervisor = the General Foreman; the crew's trucks go on its people in order with the unit # as the plate. Phone, gender and lodging are left blank.":"Crew layout only: the General Foreman, Foreman, and each crew's Lead Lineman and members with their classification, work area and job. No hours or equipment.";};
+  md.querySelector("#rx-fmt").onchange=()=>{desc();tplBox();};desc();tplBox();
   md.querySelectorAll('input[name="rx-r"]').forEach(x=>x.onchange=cnt);lab();cnt();
   {const su=md.querySelector("#rx-setup");if(su)su.onclick=()=>{closeOverlay();openRosterMailSetup();};}
-  md.querySelector("#rx-go").onclick=e=>busyRun(e.target,md,async()=>{const r=await roExport(cur());closeOverlay();toast("Exported "+r.T.rosters+" roster"+(r.T.rosters===1?"":"s")+": "+r.fname,6000);});
+  md.querySelector("#rx-go").onclick=e=>busyRun(e.target,md,async()=>{const r=await roExport(cur());closeOverlay();toast("Exported "+r.T.rosters+" roster"+(r.T.rosters===1?"":"s")+": "+r.fname+(r.warn&&r.warn.length?" · Check: "+r.warn.join(" "):""),r.warn&&r.warn.length?12000:6000);});
   const mb=md.querySelector("#rx-mail");if(mb)mb.onclick=e=>busyRun(e.target,md,async()=>{
     const to=md.querySelector("#rx-to").value.split(/[,;\s]+/).map(x=>x.trim()).filter(Boolean);
     if(!to.length)throw new Error("Type at least one email address.");const bad=to.filter(x=>!RO_EMAIL_RX.test(x));if(bad.length)throw new Error("Check this address: "+bad.join(", "));
