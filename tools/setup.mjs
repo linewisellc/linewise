@@ -30,7 +30,7 @@ fs.writeFileSync(path.join(root, 'data', 'docs', '.gitkeep'), '');
 const index = { version: 1, profiles, ghToken: null, jobs: [], catalog: [], catalogMeta: null, docs: {}, seq: { sheet: 0 } };
 fs.writeFileSync(path.join(root, 'data', 'index.enc.json'), JSON.stringify(await encJson(dek, index)));
 const config = { app: 'P&G Power Unit Workflow', version: 1,
-  repo: { owner: 'pgpowerbilling', repo: 'ap-invoice-tracker', branch: 'main', base: 'workflow/' }, users };
+  repo: { owner: 'linewisellc', repo: 'ap-invoice-tracker', branch: 'main', base: 'workflow/' }, users };
 fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify(config, null, 1));
 fs.mkdirSync(secretsDir, { recursive: true });
 fs.writeFileSync(path.join(secretsDir, 'workflow-logins.json'), JSON.stringify(secrets, null, 2));
