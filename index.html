@@ -4121,19 +4121,31 @@ function openRosterMailSetup(){if(!isAdmin())return;const cfg=roMail()||{};
     if(!canSave())return;await commitIndex(ix=>{ix.rosterMail={url,key,by:S.me.name,at:new Date().toISOString()};},"Workflow: roster email setup");closeOverlay();toast("Roster email is set up.",5000);});
   const off=m.querySelector("#rm-off");if(off)off.onclick=e=>busyRun(e.target,m,async()=>{if(!canSave())return;await commitIndex(ix=>{delete ix.rosterMail;},"Workflow: roster email off");closeOverlay();toast("Roster email turned off.");});}
 function openRosterExport(o){o=o||{};if(!canRoExport())return;
-  const day=o.day||S.roDay||todayStr();const ws=weekMon(day);const wd=roWeekDays(ws);const cfg=roMail();
-  const m=new Map();rosters().filter(r=>wd.includes(r.date)).forEach(r=>m.set(r.gfKey,r.gfName));const g=[...m.entries()].sort((a,b)=>a[1].localeCompare(b[1]));
+  let day=o.day||S.roDay||todayStr();const cfg=roMail();
+  const wk=()=>roWeekDays(weekMon(day));
   const md=modal("Export roster",
-    '<fieldset><legend>Range</legend><label class="chk"><input type="radio" name="rx-r" value="day"'+(o.week?"":" checked")+'> <b>One day</b> — '+esc(roDay(day))+'</label><label class="chk"><input type="radio" name="rx-r" value="week"'+(o.week?" checked":"")+'> <b>Whole week</b> — '+esc(fmtD(ws))+" – "+esc(fmtD(wd[wd.length-1]))+"</label></fieldset>"+
-    '<label class="f" for="rx-gf">General Foreman<select id="rx-gf"><option value="">All General Foremen</option>'+g.map(([k,n])=>'<option value="'+esc(k)+'"'+(k===o.gf?" selected":"")+">"+esc(n)+"</option>").join("")+"</select></label>"+
+    '<label class="f" for="rx-day">Day<input type="date" id="rx-day" value="'+esc(day)+'"></label>'+
+    '<fieldset><legend>Range</legend><label class="chk"><input type="radio" name="rx-r" value="day"'+(o.week?"":" checked")+'> <b>One day</b> — <span id="rx-dl"></span></label><label class="chk"><input type="radio" name="rx-r" value="week"'+(o.week?" checked":"")+'> <b>Whole week</b> — <span id="rx-wl"></span></label></fieldset>'+
+    '<label class="f" for="rx-gf">General Foreman<select id="rx-gf"></select></label>'+
     '<label class="f" for="rx-fmt">Format<select id="rx-fmt">'+RO_FORMATS.map(f=>'<option value="'+f.id+'">'+esc(f.name)+"</option>").join("")+"</select></label>"+
-    '<p class="sub" style="margin:4px 0 0">Crew layout only: the General Foreman, Foreman, and each crew\'s Lead Lineman and members with their classification, work area and job. No hours or equipment.</p><p class="sub" id="rx-n" style="margin:6px 0 0"></p>'+
+    '<p class="sub" style="margin:4px 0 0">Crew layout only: the General Foreman, Foreman, and each crew\'s Lead Lineman and members with their classification, work area and job. No hours or equipment.</p><p id="rx-n" style="margin:6px 0 0"></p>'+
     '<fieldset style="margin-top:10px"><legend>Email it</legend>'+(cfg&&cfg.url?'<label class="f" for="rx-to">Send to (separate addresses with commas)<input id="rx-to" type="text" inputmode="email" autocomplete="off" placeholder="name@company.com, other@company.com"></label><label class="f" for="rx-note">Message (optional)<textarea id="rx-note" rows="2"></textarea></label><p class="sub" style="margin:0">Sent from rosters@linewisellc.com with the roster attached.</p>':
       '<p class="sub" style="margin:0">Email isn\'t set up yet.'+(isAdmin()?"":" Ask an Admin to set it up.")+"</p>")+(isAdmin()?'<button class="btn sm" type="button" id="rx-setup" style="margin-top:6px">Email setup</button>':"")+"</fieldset>",
     '<button class="btn" type="button" data-x>Cancel</button>'+(cfg&&cfg.url?'<button class="btn" type="button" id="rx-mail">Email roster</button>':"")+'<button class="btn primary" type="button" id="rx-go">Export to Excel</button>');
-  const cur=()=>({day,week:md.querySelector('input[name="rx-r"]:checked').value==="week",gf:md.querySelector("#rx-gf").value});
-  const cnt=()=>{const c=cur();const ds=c.week?wd:[day];const n=rosters().filter(r=>ds.includes(r.date)&&(!c.gf||r.gfKey===c.gf)).length;md.querySelector("#rx-n").textContent=n+" roster"+(n===1?"":"s")+" in this export";md.querySelector("#rx-go").disabled=!n;const mb=md.querySelector("#rx-mail");if(mb)mb.disabled=!n;};
-  md.querySelectorAll('input[name="rx-r"]').forEach(x=>x.onchange=cnt);md.querySelector("#rx-gf").onchange=cnt;cnt();
+  const gsel=md.querySelector("#rx-gf");let gfPick=o.gf||"";
+  const cur=()=>({day,week:md.querySelector('input[name="rx-r"]:checked').value==="week",gf:gsel.value});
+  const cnt=()=>{const c=cur();const ds=c.week?wk():[day];
+    /* General Foremen with a roster in the chosen range */
+    const m=new Map();rosters().filter(r=>ds.includes(r.date)).forEach(r=>m.set(r.gfKey,r.gfName));const g=[...m.entries()].sort((a,b)=>a[1].localeCompare(b[1]));
+    if(gfPick&&!m.has(gfPick))gfPick="";
+    gsel.innerHTML='<option value="">All General Foremen</option>'+g.map(([k,n])=>'<option value="'+esc(k)+'"'+(k===gfPick?" selected":"")+">"+esc(n)+"</option>").join("");
+    const n=rosters().filter(r=>ds.includes(r.date)&&(!gfPick||r.gfKey===gfPick)).length;const nx=md.querySelector("#rx-n");
+    nx.className=n?"sub":"err";nx.textContent=n?n+" roster"+(n===1?"":"s")+" in this export":"No roster saved for "+(c.week?"the week of "+fmtD(ds[0]):roDay(day))+". Pick another day; there is nothing to export.";
+    md.querySelector("#rx-go").disabled=!n;const mb=md.querySelector("#rx-mail");if(mb)mb.disabled=!n;};
+  const lab=()=>{const w=wk();md.querySelector("#rx-dl").textContent=roDay(day);md.querySelector("#rx-wl").textContent=fmtD(w[0])+" – "+fmtD(w[w.length-1]);};
+  md.querySelector("#rx-day").onchange=e=>{if(!e.target.value)return;day=e.target.value;lab();cnt();};
+  gsel.onchange=()=>{gfPick=gsel.value;cnt();};
+  md.querySelectorAll('input[name="rx-r"]').forEach(x=>x.onchange=cnt);lab();cnt();
   {const su=md.querySelector("#rx-setup");if(su)su.onclick=()=>{closeOverlay();openRosterMailSetup();};}
   md.querySelector("#rx-go").onclick=e=>busyRun(e.target,md,async()=>{const r=await roExport(cur());closeOverlay();toast("Exported "+r.T.rosters+" roster"+(r.T.rosters===1?"":"s")+": "+r.fname,6000);});
   const mb=md.querySelector("#rx-mail");if(mb)mb.onclick=e=>busyRun(e.target,md,async()=>{
